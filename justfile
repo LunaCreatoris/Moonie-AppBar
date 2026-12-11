@@ -2,24 +2,36 @@
 
 set shell := ["bash", "-eu", "-o", "pipefail", "-c"]
 
+version := trim(read("VERSION"))
+# The release asset: the app, zipped by ditto (the signature lives in the bundle; no extended attributes, no AppleDouble files)
+package_zip := "build/Moonie-AppBar-" + version + ".zip"
+
 # List the recipes
 default:
     @just --list
 
-# Run the tests of the decision logic (Sources/Core.swift)
+# Run the tests of the decision logic (Sources/Core.swift) and of the workflow check
 [macos]
 test:
     mkdir -p build
     /usr/bin/swiftc -warnings-as-errors -o build/core-tests Sources/Core.swift tests/main.swift
     ./build/core-tests
+    bash tests/check-workflows.sh
 
-# Type-check every source with warnings as errors, and check the shell scripts
+# Download the pinned linters (ShellCheck, actionlint) into build/tools, checked against their SHA-256
 [macos]
-lint:
+lint-tools:
+    bash scripts/lint-tools.sh build/tools
+
+# Type-check every source with warnings as errors, check the shell scripts and the GitHub Actions workflows
+[macos]
+lint: lint-tools
     /usr/bin/swiftc -typecheck -warnings-as-errors Sources/*.swift
     /usr/bin/swiftc -typecheck -warnings-as-errors Sources/Core.swift tests/main.swift
     /usr/bin/swiftc -typecheck -warnings-as-errors Sources/Core.swift Sources/Views.swift tests/capture/main.swift
-    nix run nixpkgs#shellcheck -- scripts/*.sh
+    build/tools/shellcheck scripts/*.sh tests/*.sh
+    build/tools/actionlint -shellcheck build/tools/shellcheck
+    bash scripts/check-workflows.sh .github/workflows
 
 # Derive Resources/AppIcon.icns from the guide's mark (wiki/guide/mark.svg); run again when the mark changes
 [macos]
@@ -60,6 +72,13 @@ capture-tool:
 goldens: capture-tool
     bash scripts/goldens.sh write tests/goldens
 
+# Zip the built app for a release (build/Moonie-AppBar-<version>.zip), as the release workflow attaches it
+[macos]
+package: build
+    rm -f {{package_zip}}
+    /usr/bin/ditto -c -k --norsrc --noextattr --noacl --keepParent build/Moonie-AppBar.app {{package_zip}}
+    @echo {{package_zip}}
+
 # Compare freshly drawn screens with the committed goldens; any byte of difference fails
 [macos]
 goldens-check: capture-tool
@@ -75,6 +94,6 @@ goldens-stability: capture-tool
 privacy-check:
     bash scripts/privacy-check.sh
 
-# Full gate: lint, tests, goldens, build and its signature check
+# Full gate, the same on a Mac and on GitHub Actions: lint (workflows included), tests, goldens, build and its signature check
 [macos]
 ci: lint test goldens-check verify

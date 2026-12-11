@@ -1,0 +1,93 @@
+# Release: on a vX.Y.Z tag whose commit is on main and whose version is the VERSION file's, run the gate, build and
+# zip the app on macOS (`just package`), then open the GitHub release with the zip attached. The app is signed ad hoc
+# only (no Apple developer ID, not notarized): the release notes say how to open it past Gatekeeper.
+# GITHUB_TOKEN is the only credential; the job that can write runs no project code.
+name: release
+
+on:
+  push:
+    tags: ['v*.*.*']
+
+permissions: {}
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  gate:
+    uses: ./.github/workflows/ci.yml
+    permissions:
+      contents: read
+
+  build:
+    needs: gate
+    runs-on: macos-26
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    outputs:
+      version: ${{ steps.tag.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: extractions/setup-just@53165ef7e734c5c07cb06b3c8e7b647c5aa16db3 # v4.0.0
+        with:
+          just-version: 1.58.0
+      - name: Check the tag against main and VERSION
+        id: tag
+        env:
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          set -eu
+          version="${REF_NAME#v}"
+          echo "$version" | grep -Eq '^[0-9]+[.][0-9]+[.][0-9]+$' || { echo "${REF_NAME} is not vX.Y.Z" >&2; exit 1; }
+          git fetch --quiet origin main
+          git merge-base --is-ancestor "$GITHUB_SHA" origin/main || { echo "${REF_NAME} is not on main" >&2; exit 1; }
+          own=$(tr -d '[:space:]' < VERSION)
+          [ "$own" = "$version" ] || { echo "${REF_NAME} does not match VERSION ($own)" >&2; exit 1; }
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+      - run: just package
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: app
+          path: build/Moonie-AppBar-${{ steps.tag.outputs.version }}.zip
+          if-no-files-found: error
+          retention-days: 1
+
+  release:
+    # Runs nothing from the repository: it only attaches the built zip to the release.
+    needs: build
+    runs-on: ubuntu-24.04-arm
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: app
+          path: app
+      - name: Open the GitHub release with the zip attached
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REF_NAME: ${{ github.ref_name }}
+          VERSION: ${{ needs.build.outputs.version }}
+          SOURCE: ${{ github.server_url }}/${{ github.repository }}
+        run: |
+          set -eu
+          notes="Moonie-AppBar $VERSION, for macOS 26 or later (Apple silicon).
+
+          **Unsigned.** The app is signed ad hoc only, with no Apple developer ID, and is not notarized, so Gatekeeper
+          blocks its first opening. Unzip it, move Moonie-AppBar.app to /Applications, open it once, then allow it in
+          System Settings > Privacy & Security (Open Anyway). Or, in Terminal:
+          \`xattr -dr com.apple.quarantine /Applications/Moonie-AppBar.app\`.
+
+          It then asks for the Accessibility permission (System Settings > Privacy & Security > Accessibility), which
+          it needs to list and click the menu bar icons. After an update, remove it from that list and allow it again:
+          the permission follows the build's signature.
+
+          - Guide: $SOURCE/blob/$REF_NAME/wiki/guide/en/index.md (French: $SOURCE/blob/$REF_NAME/wiki/guide/fr/index.md)
+          - Install, uninstall and limits: $SOURCE/blob/$REF_NAME/README.md"
+          gh release create "$REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag --title "Moonie-AppBar $VERSION" \
+            --notes "$notes" "app/Moonie-AppBar-$VERSION.zip"

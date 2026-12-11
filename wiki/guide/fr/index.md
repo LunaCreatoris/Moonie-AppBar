@@ -19,7 +19,11 @@ masque-les, elles sont dans le tiroir.
 
 ## Pour commencer {#getting-started}
 
-1. Construis-le et lance-le : `just run`, ou installe-le avec ta configuration système.
+1. Installe-le depuis le zip de la
+   [dernière version](https://github.com/LunaCreatoris/Moonie-AppBar/releases/latest) : déplace `Moonie-AppBar.app`
+   dans `/Applications`. Il n'est pas signé avec un identifiant de développeur Apple, donc macOS bloque sa première
+   ouverture : ouvre-le une fois, puis **Réglages Système > Confidentialité et sécurité > Ouvrir quand même**. Ou
+   construis-le et lance-le depuis le dépôt : `just run`.
 2. Autorise-le une fois dans **Réglages Système > Confidentialité et sécurité > Accessibilité**. Cette autorisation
    lui permet de lister les icônes de la barre des menus et de cliquer dessus à ta place.
 3. Masque les icônes que tu ne veux pas voir, dans **Réglages Système > Barre des menus**.

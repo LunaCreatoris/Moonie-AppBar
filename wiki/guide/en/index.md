@@ -18,7 +18,10 @@ screen are reached the same way: hide them, and they are in the drawer.
 
 ## Getting started {#getting-started}
 
-1. Build and start it: `just run`, or install it through your system configuration.
+1. Install it from the zip of the
+   [latest release](https://github.com/LunaCreatoris/Moonie-AppBar/releases/latest): move `Moonie-AppBar.app` to
+   `/Applications`. It is not signed with an Apple developer ID, so macOS blocks its first opening: open it once,
+   then **System Settings > Privacy & Security > Open Anyway**. Or build and start it from the repository: `just run`.
 2. Allow it once in **System Settings > Privacy & Security > Accessibility**. That permission lets it list the menu
    bar icons and click them for you.
 3. Hide the icons you do not want to see, in **System Settings > Menu Bar**.
