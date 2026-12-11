@@ -8,8 +8,10 @@
 #   scripts/goldens.sh stability <goldens>   draw twice into build/ and compare the two runs
 #
 # Native AppKit rendering changes between macOS versions, and the hosted CI runner is the reference machine
-# (decision register). So `check` compares only on the macOS build the goldens were drawn on; elsewhere it says so
-# and passes, unless GOLDENS_REQUIRED=1 (set by the hosted CI), where a different macOS fails.
+# (decision register). MACOS_VERSION records the full version and build, but `check` keys on the major.minor only
+# (GitHub's runner pool mixes patch releases and builds of one minor, which render the same bytes): on any build of
+# that major.minor it compares byte for byte; on another major.minor it says so and passes, unless
+# GOLDENS_REQUIRED=1 (set by the hosted CI), where it fails.
 #
 # GOLDENS_CAPTURE and GOLDENS_WORK replace the capture tool and the build/ scratch folder (tests only).
 # Folders are emptied and refilled in place, never deleted and recreated (SMB share rule).
@@ -46,6 +48,13 @@ this_macos() {
   echo "$(sw_vers -productVersion) $(sw_vers -buildVersion)"
 }
 
+# "26.6.2 25G83" -> "26.6": the key the comparison runs on ("26" alone stays "26")
+major_minor() {
+  local product=${1%% *}
+  local major=${product%%.*} rest=${product#*.}
+  if [ "$rest" = "$product" ]; then echo "$major"; else echo "$major.${rest%%.*}"; fi
+}
+
 # "26.6.2 25G83" -> "macOS 26.6.2 (build 25G83)"
 describe() {
   local product=${1%% *} build=${1#* }
@@ -60,19 +69,24 @@ case $mode in
   check)
     current=$(this_macos)
     recorded=$(head -n 1 "$goldens/MACOS_VERSION" 2>/dev/null || true)
-    if [ "$recorded" != "$current" ]; then
-      if [ -n "$recorded" ]; then from="goldens were captured on $(describe "$recorded")"
-      else from="goldens carry no $goldens/MACOS_VERSION"
+    key=""
+    [ -n "$recorded" ] && key=$(major_minor "$recorded")
+    if [ -z "$key" ] || [ "$key" != "$(major_minor "$current")" ]; then
+      if [ -n "$recorded" ]; then
+        from="goldens were captured on $(describe "$recorded")" why=" (goldens compare on macOS $key only)"
+      else
+        from="goldens carry no $goldens/MACOS_VERSION" why=""
       fi
       if [ "${GOLDENS_REQUIRED:-0}" = 1 ]; then
         echo "$from; this is $(describe "$current"): regenerate them on the runner with the goldens workflow (Actions > goldens > Run workflow), download its artifact into $goldens, look at the images and commit" >&2
         exit 1
       fi
-      echo "$from; this is $(describe "$current"): comparison skipped, the hosted CI is the reference"
+      echo "$from; this is $(describe "$current"): comparison skipped$why, the hosted CI is the reference"
       exit 0
     fi
     fresh "$work/goldens"
-    same "$goldens" "$work/goldens" && echo "goldens match ($(describe "$current"))" ;;
+    same "$goldens" "$work/goldens" \
+      && echo "goldens match on macOS $key (this is $(describe "$current"); captured on $(describe "$recorded"))" ;;
   stability)
     fresh "$work/goldens-a"
     fresh "$work/goldens-b"

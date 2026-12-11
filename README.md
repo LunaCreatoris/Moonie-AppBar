@@ -66,11 +66,12 @@ words of your own list (`PRIVATE_WORDS_FILE`, kept outside the repository).
 
 Every screen is pinned to an image in `tests/goldens`. Native AppKit rendering changes between macOS versions, so the
 goldens are drawn on one reference machine, GitHub's `macos-26` runner, and `tests/goldens/MACOS_VERSION` records the
-macOS version and build they were drawn on. `just goldens-check` compares byte for byte only on that macOS build; on
-any other Mac it prints one line saying the comparison is skipped and passes. On GitHub Actions `ci.yml` sets
-`GOLDENS_REQUIRED=1`, so a runner whose macOS differs from the recorded one fails the gate instead of skipping.
+macOS version and build they were drawn on. `just goldens-check` compares byte for byte on any Mac running that macOS
+major.minor (for `26.7.2`, any `26.7.x` of any build: GitHub's runners mix them, and they draw the same bytes); on
+another major.minor it prints one line saying the comparison is skipped and passes. On GitHub Actions `ci.yml` sets
+`GOLDENS_REQUIRED=1`, so a runner on another macOS major.minor fails the gate instead of skipping.
 
-To regenerate them, when the UI changes on purpose or when GitHub updates the runner's macOS:
+To regenerate them, when the UI changes on purpose or when GitHub moves the runner to a new macOS minor:
 
 ```sh
 gh workflow run goldens.yml                  # or Actions > goldens > Run workflow (on main)
@@ -101,8 +102,8 @@ The apps you hid stay hidden by macOS: switch them back on in **System Settings 
 - Apple's own items (Wi-Fi, sound, battery, clock…) keep their own settings and are not in the drawer.
 - Some apps answer no Accessibility request, or lose their icon once hidden: AppBar then opens the app itself instead
   of clicking its icon.
-- The goldens are byte-exact on one macOS version: a macOS update may change the rendering, and they are then drawn
-  again with `just goldens` and looked at.
+- The goldens are byte-exact on one macOS major.minor: a new macOS minor may change the rendering, and they are then
+  drawn again with the goldens workflow and looked at.
 
 ## Licence
 
