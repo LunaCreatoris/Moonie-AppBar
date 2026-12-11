@@ -1,7 +1,7 @@
 ---
 title: Moonie-AppBar
 description: AppBar keeps the apps you hide from the menu bar one click away.
-status: Version 0.5.0
+status: Version 0.5.1
 github: https://github.com/LunaCreatoris/Moonie-AppBar
 order: 10
 ---

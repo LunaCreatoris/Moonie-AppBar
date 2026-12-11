@@ -1,7 +1,7 @@
 ---
 title: Moonie-AppBar
 description: AppBar garde à un clic les apps que tu masques de la barre des menus.
-status: Version 0.5.0
+status: Version 0.5.1
 github: https://github.com/LunaCreatoris/Moonie-AppBar
 order: 10
 ---
