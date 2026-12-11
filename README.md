@@ -1,15 +1,87 @@
 # Moonie-AppBar
 
+[![ci](https://github.com/LunaCreatoris/Moonie-AppBar/actions/workflows/ci.yml/badge.svg)](https://github.com/LunaCreatoris/Moonie-AppBar/actions/workflows/ci.yml)
+
 A light macOS menu bar drawer: one icon opens a panel holding the apps hidden from the menu bar (System Settings >
 Menu Bar), and a click there runs that app's own menu bar action. Each app can be put in the bar, in the drawer or
-hidden everywhere. AppKit and the Accessibility API only: no screen
-capture, no private interface.
+hidden everywhere. AppKit and the Accessibility API only: no screen capture, no private interface.
 
-- Build and start: `just run`
-- Full gate: `just ci`
-- What it sees: `just list`
+A step-by-step guide is in [English](wiki/guide/en/index.md) and in [French](wiki/guide/fr/index.md).
 
-Guide: [wiki/index.md](wiki/index.md).
+## What it does
+
+- **One icon in the menu bar.** A click opens the drawer: the apps you hid from the menu bar, with their icon and
+  name. A click on one does what a click on its menu bar icon would do: its menu opens, or the app opens.
+- **Manage…** (right-click the icon): every app with a menu bar icon, each **In the bar**, **In the drawer** or
+  **Hidden**. Drawer or hidden is AppBar's own choice, saved at once; in or out of the bar stays macOS's switch, which
+  AppBar opens (System Settings > Menu Bar) and names, but never flips itself.
+- **Remembers** the apps it has seen: a closed app stays in the drawer, dimmed, and a click opens it. An app that
+  answers no Accessibility request is added by hand (**Add an app…** in Manage).
+- `Moonie-AppBar --list` (or `just list`) prints every managed icon and where it is.
+
+## Requirements
+
+- **macOS 26 or later** (`LSMinimumSystemVersion` 26.0 in `Resources/Info.plist`): it relies on how macOS 26 hides
+  menu bar icons (System Settings > Menu Bar > Allow in the Menu Bar). The released zip is built on Apple silicon;
+  an Intel Mac builds it from source.
+- **The Accessibility permission** (System Settings > Privacy & Security > Accessibility). AppBar asks for it at its
+  first start (`AXIsProcessTrustedWithOptions`). It is what lets it read the other apps' menu bar icons
+  (`AXExtrasMenuBar`, their position and name) and click one for you (`AXPress`, the same as a mouse click). Without
+  it, the drawer only says where to allow it. It reads nothing else, records nothing and sends nothing anywhere.
+- To build it: the Xcode Command Line Tools (`swiftc`, `codesign`) and [just](https://github.com/casey/just).
+
+## Install
+
+1. Download `Moonie-AppBar-<version>.zip` from the
+   [latest release](https://github.com/LunaCreatoris/Moonie-AppBar/releases/latest), unzip it and move
+   `Moonie-AppBar.app` to `/Applications`.
+2. **It is not signed with an Apple developer ID and not notarized** (an ad hoc signature, with the hardened runtime),
+   so Gatekeeper blocks its first opening. Open it once, then **System Settings > Privacy & Security > Open Anyway**.
+   Or, in Terminal: `xattr -dr com.apple.quarantine /Applications/Moonie-AppBar.app`.
+3. Allow it in **System Settings > Privacy & Security > Accessibility** when it asks, then hide the icons you do not
+   want to see in **System Settings > Menu Bar**: they are in the drawer.
+
+To start it at login, add it in **System Settings > General > Login Items**.
+
+**Updating**: quit it, replace the app, open it again. macOS ties the Accessibility permission to the build's
+signature, and each build has its own: remove Moonie-AppBar from the Accessibility list (the minus button) and allow
+it again.
+
+## Build from source
+
+```sh
+just run      # build build/Moonie-AppBar.app and start it (quit it from its right-click menu)
+just build    # build only
+just package  # build, then zip it as build/Moonie-AppBar-<version>.zip, the release asset
+```
+
+`just` lists every recipe. `just ci` is the full gate, the same on a Mac and on GitHub Actions (`macos-26` runner):
+`just lint` (type-check every source with warnings as errors, ShellCheck on the scripts, actionlint and
+`scripts/check-workflows.sh` on the workflows, the linters pinned by SHA-256 in `scripts/lint-tools.sh`), `just test`,
+`just goldens-check` (every screen drawn with fixed data, compared byte for byte with `tests/goldens`), and
+`just verify` (the build is signed with the hardened runtime). `just privacy-check` scans the tracked files for the
+words of your own list (`PRIVATE_WORDS_FILE`, kept outside the repository).
+
+A `vX.Y.Z` tag on `main`, equal to `VERSION`, runs the same gate, builds the zip on macOS and attaches it to a new
+GitHub release (`.github/workflows/release.yml`).
+
+## Uninstall
+
+1. Quit it (right-click its icon, **Quit**), and remove it from **Login Items** if you added it.
+2. Remove it from **System Settings > Privacy & Security > Accessibility** (the minus button).
+3. Delete `/Applications/Moonie-AppBar.app`, and its settings: `defaults delete io.lunacreatoris.moonie-appbar`.
+
+The apps you hid stay hidden by macOS: switch them back on in **System Settings > Menu Bar**.
+
+## Limits
+
+- The drawer shows each app's own icon, not its live menu bar icon: a badge or a changing state is not shown (that
+  would need the screen recording permission).
+- Apple's own items (Wi-Fi, sound, battery, clock…) keep their own settings and are not in the drawer.
+- Some apps answer no Accessibility request, or lose their icon once hidden: AppBar then opens the app itself instead
+  of clicking its icon.
+- The goldens are byte-exact on one macOS version: a macOS update may change the rendering, and they are then drawn
+  again with `just goldens` and looked at.
 
 ## Licence
 
