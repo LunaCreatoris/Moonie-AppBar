@@ -80,7 +80,7 @@ package: build
     /usr/bin/ditto -c -k --norsrc --noextattr --noacl --keepParent build/Moonie-AppBar.app {{package_zip}}
     @echo {{package_zip}}
 
-# Compare the screens with the goldens byte for byte; on another macOS it skips, or fails with GOLDENS_REQUIRED=1
+# Compare the screens with the goldens byte for byte; on another macOS major.minor it skips, or fails with GOLDENS_REQUIRED=1
 [macos]
 goldens-check: capture-tool
     bash scripts/goldens.sh check tests/goldens
