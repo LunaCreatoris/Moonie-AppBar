@@ -10,13 +10,14 @@ package_zip := "build/Moonie-AppBar-" + version + ".zip"
 default:
     @just --list
 
-# Run the tests of the decision logic (Sources/Core.swift) and of the workflow check
+# Run the tests of the decision logic (Sources/Core.swift), of the workflow check and of the goldens script
 [macos]
 test:
     mkdir -p build
     /usr/bin/swiftc -warnings-as-errors -o build/core-tests Sources/Core.swift tests/main.swift
     ./build/core-tests
     bash tests/check-workflows.sh
+    bash tests/goldens.sh
 
 # Download the pinned linters (ShellCheck, actionlint) into build/tools, checked against their SHA-256
 [macos]
@@ -67,7 +68,7 @@ capture-tool:
     mkdir -p build
     /usr/bin/swiftc -warnings-as-errors -o build/capture Sources/Core.swift Sources/Views.swift tests/capture/main.swift
 
-# Regenerate the GUI goldens in tests/goldens (look at them before committing)
+# Regenerate the GUI goldens and their MACOS_VERSION (the reference set comes from the goldens workflow on GitHub)
 [macos]
 goldens: capture-tool
     bash scripts/goldens.sh write tests/goldens
@@ -79,7 +80,7 @@ package: build
     /usr/bin/ditto -c -k --norsrc --noextattr --noacl --keepParent build/Moonie-AppBar.app {{package_zip}}
     @echo {{package_zip}}
 
-# Compare freshly drawn screens with the committed goldens; any byte of difference fails
+# Compare the screens with the goldens byte for byte; on another macOS it skips, or fails with GOLDENS_REQUIRED=1
 [macos]
 goldens-check: capture-tool
     bash scripts/goldens.sh check tests/goldens

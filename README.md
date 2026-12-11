@@ -62,6 +62,27 @@ just package  # build, then zip it as build/Moonie-AppBar-<version>.zip, the rel
 `just verify` (the build is signed with the hardened runtime). `just privacy-check` scans the tracked files for the
 words of your own list (`PRIVATE_WORDS_FILE`, kept outside the repository).
 
+### Goldens
+
+Every screen is pinned to an image in `tests/goldens`. Native AppKit rendering changes between macOS versions, so the
+goldens are drawn on one reference machine, GitHub's `macos-26` runner, and `tests/goldens/MACOS_VERSION` records the
+macOS version and build they were drawn on. `just goldens-check` compares byte for byte only on that macOS build; on
+any other Mac it prints one line saying the comparison is skipped and passes. On GitHub Actions `ci.yml` sets
+`GOLDENS_REQUIRED=1`, so a runner whose macOS differs from the recorded one fails the gate instead of skipping.
+
+To regenerate them, when the UI changes on purpose or when GitHub updates the runner's macOS:
+
+```sh
+gh workflow run goldens.yml                  # or Actions > goldens > Run workflow (on main)
+gh run list --workflow goldens.yml --limit 1 # the run's id, once it has succeeded
+rm -f tests/goldens/*.png                    # the artifact holds every screen: no stale golden stays behind
+gh run download <run id> --name goldens --dir tests/goldens
+```
+
+Look at the images (`git diff --stat tests/goldens`, then open the ones that changed), and commit them with
+`MACOS_VERSION`. `just goldens` draws them on your own Mac, to look at a change before pushing; those are not the
+reference set. `just goldens-stability` draws every screen twice and compares the runs.
+
 A `vX.Y.Z` tag on `main`, equal to `VERSION`, runs the same gate, builds the zip on macOS and attaches it to a new
 GitHub release (`.github/workflows/release.yml`).
 

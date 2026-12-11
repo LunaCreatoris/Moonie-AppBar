@@ -1,6 +1,8 @@
 # The merge gate on GitHub: `just ci`, the same command as on a Mac (lint, tests, goldens, build and its signature
 # check), on GitHub's macOS 26 arm64 runner, the first macOS the app supports. The workflow only installs just; every
 # step is a recipe. The release workflow calls it too, so a tag is released only once its commit passes the gate.
+# The runner is the goldens' reference machine: GOLDENS_REQUIRED makes `just goldens-check` fail, instead of skip, when
+# the runner's macOS is not the one recorded in tests/goldens/MACOS_VERSION (regenerate with the goldens workflow).
 name: ci
 
 on:
@@ -24,3 +26,5 @@ jobs:
         with:
           just-version: 1.58.0
       - run: just ci
+        env:
+          GOLDENS_REQUIRED: "1"

@@ -1,0 +1,31 @@
+# Regenerate the GUI goldens on the reference machine: GitHub's macos-26 runner, the image ci.yml runs on (native
+# AppKit rendering changes between macOS versions; see the README's Goldens section). Run it by hand (Actions >
+# goldens > Run workflow, or `gh workflow run goldens.yml`) when the gate says the runner's macOS changed or when the
+# UI changes on purpose. It commits nothing: it runs `just goldens` and uploads tests/goldens, MACOS_VERSION included,
+# as the `goldens` artifact, to download, look at and commit.
+name: goldens
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  goldens:
+    runs-on: macos-26
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: extractions/setup-just@53165ef7e734c5c07cb06b3c8e7b647c5aa16db3 # v4.0.0
+        with:
+          just-version: 1.58.0
+      - run: just goldens
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: goldens
+          path: tests/goldens
+          if-no-files-found: error
+          retention-days: 30
