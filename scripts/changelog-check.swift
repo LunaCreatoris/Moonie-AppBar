@@ -150,12 +150,17 @@ func parse(_ path: String, language: String) -> [Section] {
     }
     var sections: [Section] = []
     var anchors = Set<String>()
-    var inFence = false
+    // The marker (``` or ~~~) of the open code fence; only the same marker closes it
+    var fence: String?
     for (index, line) in lines.enumerated() {
         let number = index + offset + 1
         let place = "\(path):\(number)"
-        if line.trimmingCharacters(in: .whitespaces).hasPrefix("```") { inFence.toggle(); continue }
-        if inFence { continue }
+        let trimmed = line.trimmingCharacters(in: .whitespaces)
+        if let marker = ["```", "~~~"].first(where: { trimmed.hasPrefix($0) }) {
+            if fence == nil { fence = marker } else if fence == marker { fence = nil }
+            continue
+        }
+        if fence != nil { continue }
         if hasRawHTML(line) { fail("\(place): no raw HTML on a guide page (put it in `code` or write Markdown)") }
         if line.hasPrefix("# ") { fail("\(place): no h1 on a guide page"); continue }
         if line.hasPrefix("#### ") { fail("\(place): only ## and ### headings"); continue }
@@ -225,11 +230,10 @@ func parse(_ path: String, language: String) -> [Section] {
 // Set when git cannot be run at all: the check then exits 2, not 1
 var gitMissing = false
 
-// Release tags (`vX.Y.Z`, other names ignored) among the given tag names, one per line
+// Release tags (`vX.Y.Z`, other names ignored) among the given tag names, separated by any whitespace
 func releaseTags(_ names: String) -> [Version] {
-    names.split(whereSeparator: \.isNewline).compactMap { line in
-        let name = line.trimmingCharacters(in: .whitespaces)
-        return name.hasPrefix("v") ? Version(String(name.dropFirst())) : nil
+    names.split(whereSeparator: \.isWhitespace).compactMap { name in
+        name.hasPrefix("v") ? Version(String(name.dropFirst())) : nil
     }
 }
 
@@ -313,7 +317,12 @@ if let tags = gitTags(gitFolder), let reference = languages.first {
     for language in languages {
         let index = guideURL.appendingPathComponent(language).appendingPathComponent("index.md").path
         let text = (try? String(contentsOfFile: index, encoding: .utf8)) ?? ""
-        let status = text.components(separatedBy: "\n").first { $0.hasPrefix("status: ") }
+        // `status:` counts only inside the front matter block (first line `---` up to the next `---`)
+        let lines = text.components(separatedBy: "\n")
+        var status: String?
+        if lines.first == "---", let end = lines.dropFirst().firstIndex(of: "---") {
+            status = lines[1..<end].first { $0.hasPrefix("status: ") }
+        }
         if status != "status: \(wanted)" {
             fail("\(index): status must be `status: \(wanted)`, found `\(status ?? "none")`")
         }

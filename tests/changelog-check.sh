@@ -15,15 +15,40 @@ work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 
 (cd "$repo" && "$check" wiki/guide . >/dev/null)
-# Every workflow that runs `just ci` must check out with the tags, or the check sees none
-gates=0
+# Every workflow job that runs `just ci` must check out with the tags, or the check sees none.
+# gates FILE: one line per job of FILE that runs `just ci`: "ok JOB", or "bad JOB" when one of its actions/checkout
+# steps lacks `fetch-depth: 0` (or it has none). Read per job and per step, not file-wide.
+gates() {
+  awk '
+    function end_step() {
+      if (step == "") return
+      if (step ~ /\n *(- )?uses: actions\/checkout@/) { checkouts++; if (step !~ /\n +fetch-depth: 0 *(#.*)?\n/) unfetched++ }
+      if (step ~ /\n *(- )?(run: )?just ci *\n/) gate = 1
+      step = ""
+    }
+    function end_job() {
+      end_step()
+      if (job != "" && gate) print ((checkouts == 0 || unfetched > 0) ? "bad " : "ok ") job
+      job = ""; gate = 0; checkouts = 0; unfetched = 0; steps_indent = -1
+    }
+    /^[^ #]/ { end_job(); in_jobs = ($0 ~ /^jobs:/); next }
+    in_jobs && /^  [A-Za-z0-9_-]+:/ { end_job(); job = $1; sub(/:$/, "", job); next }
+    job == "" { next }
+    /^ +steps:/ { end_step(); match($0, /^ +/); steps_indent = RLENGTH; next }
+    steps_indent >= 0 && /^ +- / { match($0, /^ +/); if (RLENGTH == steps_indent || RLENGTH == steps_indent + 2) { end_step(); step = "\n" } }
+    step != "" { step = step $0 "\n" }
+    END { end_job() }
+  ' "$1"
+}
+found=0
 for workflow in "$repo"/.github/workflows/*.yml; do
-  grep -qE 'run: just ci$' "$workflow" || continue
-  gates=$((gates + 1))
-  grep -qE '^ +fetch-depth: 0$' "$workflow" \
-    || { echo "$workflow: actions/checkout must set fetch-depth: 0 so the release tags are visible" >&2; exit 1; }
+  while read -r state job; do
+    found=$((found + 1))
+    [ "$state" = ok ] \
+      || { echo "$workflow: job $job runs just ci, so each of its actions/checkout steps must set fetch-depth: 0" >&2; exit 1; }
+  done < <(gates "$workflow")
 done
-[ "$gates" -gt 0 ] || { echo "no workflow runs just ci" >&2; exit 1; }
+[ "$found" -gt 0 ] || { echo "no workflow job runs just ci" >&2; exit 1; }
 
 guide="$work/wiki/guide"
 mkdir -p "$guide/en" "$guide/fr"
@@ -241,6 +266,110 @@ CHANGELOG_TAGS=$'v0.2.0\nv0.3.0\nnot-a-version' passes "tags from CHANGELOG_TAGS
 CHANGELOG_TAGS=$'v0.2.0\nv0.3.0' PATH="$work/no-bin" passes "CHANGELOG_TAGS needs no git"
 CHANGELOG_TAGS=$'v0.2.0\nv0.3.0\nv0.4.0' refused "a CHANGELOG_TAGS tag without its section" "tag v0.4.0 has no section"
 CHANGELOG_TAGS="" refused "CHANGELOG_TAGS empty: no tag" "fetch the tags (fetch-depth: 0)"
+
+# Fences may use ~~~ as well as ```: their content is not checked
+reset
+cat >>"$guide/en/changelog.md" <<'PAGE'
+
+~~~text
+## not a heading inside a tilde fence
+# nor an h1
+<div>no raw HTML check inside a tilde fence</div>
+~~~
+PAGE
+CHANGELOG_TAGS=$'v0.2.0\nv0.3.0' passes "a tilde fence"
+reset
+printf '\n~~~text\n```\n# still inside the tilde fence\n~~~\n' >>"$guide/en/changelog.md"
+CHANGELOG_TAGS=$'v0.2.0\nv0.3.0' passes "a backtick line does not close a tilde fence"
+reset
+printf '\n~~~text\n~~~\n# an h1 after the tilde fence\n' >>"$guide/en/changelog.md"
+CHANGELOG_TAGS=$'v0.2.0\nv0.3.0' refused "an h1 after a tilde fence" "no h1 on a guide page"
+
+# CHANGELOG_TAGS is split on any whitespace, not only on new lines
+reset
+CHANGELOG_TAGS="v0.2.0 v0.3.0" passes "CHANGELOG_TAGS separated by spaces"
+CHANGELOG_TAGS=$'v0.2.0\tv0.3.0\r\n' passes "CHANGELOG_TAGS separated by a tab, CRLF at the end"
+CHANGELOG_TAGS="v0.2.0 v0.3.0 v0.4.0" refused "a space-separated tag without its section" "tag v0.4.0 has no section"
+
+# index.md status is read from its front matter only
+reset
+printf -- '---\ntitle: App\ndescription: An app.\norder: 1\n---\n\nstatus: Version 0.3.0\n' >"$guide/en/index.md"
+CHANGELOG_TAGS=$'v0.2.0\nv0.3.0' refused "status only in the body of index.md" "found \`none\`"
+printf -- '---\ntitle: App\nstatus: Version 0.3.0\n---\n\nstatus: Version 0.2.0\n' >"$guide/en/index.md"
+CHANGELOG_TAGS=$'v0.2.0\nv0.3.0' passes "a status line in the body is ignored"
+printf -- 'status: Version 0.3.0\n' >"$guide/en/index.md"
+CHANGELOG_TAGS=$'v0.2.0\nv0.3.0' refused "index.md without front matter" "found \`none\`"
+
+# The workflow check reads each job and each checkout step, not the whole file
+flows="$work/flows"
+mkdir -p "$flows"
+# gates_are NAME EXPECTED: the gates of $flows/w.yml are EXPECTED (lines joined by spaces)
+gates_are() {
+  cases=$((cases + 1))
+  local got
+  got=$(gates "$flows/w.yml" | tr '\n' ' ' | sed 's/ $//')
+  [ "$got" = "$2" ] || { echo "test $1: gates \"$got\", expected \"$2\"" >&2; exit 1; }
+}
+cat >"$flows/w.yml" <<'YAML'
+jobs:
+  ci:
+    runs-on: macos-26
+    steps:
+      - uses: actions/checkout@0000000000000000000000000000000000000000 # v7
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - run: just ci
+  other:
+    steps:
+      - uses: actions/checkout@0000000000000000000000000000000000000000 # v7
+      - run: just build
+YAML
+gates_are "gate job fetches the tags, another job need not" "ok ci"
+cat >"$flows/w.yml" <<'YAML'
+jobs:
+  ci:
+    steps:
+      - uses: actions/checkout@0000000000000000000000000000000000000000 # v7
+      - run: just ci
+  other:
+    steps:
+      - uses: actions/checkout@0000000000000000000000000000000000000000 # v7
+        with:
+          fetch-depth: 0
+      - run: just build
+YAML
+gates_are "fetch-depth 0 in another job does not count" "bad ci"
+cat >"$flows/w.yml" <<'YAML'
+jobs:
+  ci:
+    steps:
+      - uses: actions/checkout@0000000000000000000000000000000000000000 # v7
+        with:
+          fetch-depth: 0
+      - uses: actions/checkout@0000000000000000000000000000000000000000 # v7
+        with:
+          path: second
+      - run: |
+          just lint
+          just ci
+YAML
+gates_are "a second checkout without fetch-depth 0" "bad ci"
+cat >"$flows/w.yml" <<'YAML'
+jobs:
+  ci:
+    steps:
+      - run: just ci
+YAML
+gates_are "a gate job with no checkout" "bad ci"
+cat >"$flows/w.yml" <<'YAML'
+jobs:
+  build:
+    steps:
+      - uses: actions/checkout@0000000000000000000000000000000000000000 # v7
+      - run: just ci-like
+YAML
+gates_are "a job that does not run just ci" ""
 
 # git missing: a PATH without git
 reset
