@@ -10,14 +10,26 @@ package_zip := "build/Moonie-AppBar-" + version + ".zip"
 default:
     @just --list
 
-# Run the tests of the decision logic (Sources/Core.swift), of the workflow check and of the goldens script
+# Run the tests of the decision logic (Sources/Core.swift), of the workflow check, of the goldens script and of the changelog check
 [macos]
-test:
+test: changelog-tool
     mkdir -p build
     /usr/bin/swiftc -warnings-as-errors -o build/core-tests Sources/Core.swift tests/main.swift
     ./build/core-tests
     bash tests/check-workflows.sh
     bash tests/goldens.sh
+    bash tests/changelog-check.sh
+
+# Build the changelog check (scripts/changelog-check.swift) as build/changelog-check
+[macos]
+changelog-tool:
+    mkdir -p build
+    /usr/bin/swiftc -warnings-as-errors -module-name ChangelogCheck -o build/changelog-check scripts/changelog-check.swift
+
+# Check the guide's changelog pages: same sections in every language, newest first, one section per release tag, status = latest tag
+[macos]
+changelog-check: changelog-tool
+    ./build/changelog-check wiki/guide .
 
 # Download the pinned linters (ShellCheck, actionlint) into build/tools, checked against their SHA-256
 [macos]
@@ -30,6 +42,7 @@ lint: lint-tools
     /usr/bin/swiftc -typecheck -warnings-as-errors Sources/*.swift
     /usr/bin/swiftc -typecheck -warnings-as-errors Sources/Core.swift tests/main.swift
     /usr/bin/swiftc -typecheck -warnings-as-errors Sources/Core.swift Sources/Views.swift tests/capture/main.swift
+    /usr/bin/swiftc -typecheck -warnings-as-errors -module-name ChangelogCheck scripts/changelog-check.swift
     build/tools/shellcheck scripts/*.sh tests/*.sh
     build/tools/actionlint -shellcheck build/tools/shellcheck
     bash scripts/check-workflows.sh .github/workflows
@@ -95,6 +108,6 @@ goldens-stability: capture-tool
 privacy-check:
     bash scripts/privacy-check.sh
 
-# Full gate, the same on a Mac and on GitHub Actions: lint (workflows included), tests, goldens, build and its signature check
+# Full gate, the same on a Mac and on GitHub Actions: lint (workflows included), tests, changelog, goldens, build and its signature check
 [macos]
-ci: lint test goldens-check verify
+ci: lint test changelog-check goldens-check verify

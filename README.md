@@ -58,6 +58,8 @@ just package  # build, then zip it as build/Moonie-AppBar-<version>.zip, the rel
 `just` lists every recipe. `just ci` is the full gate, the same on a Mac and on GitHub Actions (`macos-26` runner):
 `just lint` (type-check every source with warnings as errors, ShellCheck on the scripts, actionlint and
 `scripts/check-workflows.sh` on the workflows, the linters pinned by SHA-256 in `scripts/lint-tools.sh`), `just test`,
+`just changelog-check` (the guide's changelog, `wiki/guide/<lang>/changelog.md`: the same sections in every
+language, newest first, one section per `vX.Y.Z` tag, and the guide's `status:` set to the latest tag),
 `just goldens-check` (every screen drawn with fixed data, compared byte for byte with `tests/goldens`), and
 `just verify` (the build is signed with the hardened runtime). `just privacy-check` scans the tracked files for the
 words of your own list (`PRIVATE_WORDS_FILE`, kept outside the repository).
