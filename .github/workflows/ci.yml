@@ -4,6 +4,8 @@
 # The runner is the goldens' reference machine: GOLDENS_REQUIRED makes `just goldens-check` fail, instead of skip, when
 # the runner's macOS major.minor is not the one recorded in tests/goldens/MACOS_VERSION (regenerate with the goldens
 # workflow).
+# fetch-depth 0 brings the release tags: `just changelog-check` matches the guide's changelog against them, and fails
+# when it sees none while the changelog has dated sections.
 name: ci
 
 on:
@@ -23,6 +25,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 0
       - uses: extractions/setup-just@53165ef7e734c5c07cb06b3c8e7b647c5aa16db3 # v4.0.0
         with:
           just-version: 1.58.0
