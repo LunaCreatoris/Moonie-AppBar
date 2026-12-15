@@ -1,12 +1,19 @@
 // Check the guide's changelog pages (wiki/guide/<lang>/changelog.md) against each other, the git release tags
 // and the guide's `status:` line:
-// - every guide language has its changelog, with the same sections and anchors as the others;
+// - every guide language has its changelog, with the same sections, dates and groups as the others;
+// - front matter first, one-line `key: value` entries, only title, description and order, the title in the page's
+//   language (en Changelog, fr Journal des versions); no h1 and no raw HTML outside code;
 // - an optional `## Unreleased {#unreleased}` comes first, then `## X.Y.Z - YYYY-MM-DD {#vX-Y-Z}` sections, versions
 //   strictly descending and dates never increasing;
-// - groups are only Breaking, New and Fixed (anchors `<section>-breaking|new|fixed`), in that order, titled in the
-//   page's language (en Breaking / New / Fixed, fr Changements incompatibles / Nouveautés / Corrections);
+// - every section has at least one group; groups are only Breaking, New and Fixed (anchors
+//   `<section>-breaking|new|fixed`), each at most once, in that order, titled in the page's language (en Breaking /
+//   New / Fixed, fr Changements incompatibles / Nouveautés / Corrections); Unreleased is titled en Unreleased,
+//   fr Pas encore publié;
 // - every `vX.Y.Z` tag has its section, and every dated section from the oldest tag on has its tag;
 // - with no tag: no dated section and `status: Unreleased`; else `status: Version <latest tag>` in every index.md.
+//
+// The tags come from the CHANGELOG_TAGS environment variable when it is set, even empty (one tag per line, for a run
+// where git is not available, such as in Docker), else from `git tag --list`. git missing exits 2.
 //
 //   changelog-check [guide folder] [git folder]   (defaults: wiki/guide and the current folder)
 import Foundation
@@ -63,11 +70,45 @@ func isRealDate(_ text: String) -> Bool {
 }
 
 let groupOrder = ["breaking", "new", "fixed"]
-// Group titles by guide language (frozen convention): the anchor says the kind, the title is the page's language
-let groupTitles: [String: [String: String]] = [
-    "en": ["breaking": "Breaking", "new": "New", "fixed": "Fixed"],
-    "fr": ["breaking": "Changements incompatibles", "new": "Nouveautés", "fixed": "Corrections"],
+let frontMatterKeys = ["title", "description", "order"]
+
+// Titles by guide language (frozen convention): the anchors say the kind, the titles are in the page's language
+struct Titles {
+    let page: String
+    let unreleased: String
+    let groups: [String: String]
+}
+let titlesByLanguage: [String: Titles] = [
+    "en": Titles(page: "Changelog", unreleased: "Unreleased",
+                 groups: ["breaking": "Breaking", "new": "New", "fixed": "Fixed"]),
+    "fr": Titles(page: "Journal des versions", unreleased: "Pas encore publié",
+                 groups: ["breaking": "Changements incompatibles", "new": "Nouveautés", "fixed": "Corrections"]),
 ]
+
+// True when the line holds a raw HTML tag (`<` followed by a letter or `/`) outside inline code spans
+func hasRawHTML(_ line: String) -> Bool {
+    var outside = ""
+    var rest = Substring(line)
+    while let open = rest.firstIndex(of: "`") {
+        outside += rest[..<open]
+        let run = rest[open...].prefix { $0 == "`" }
+        let after = rest[run.endIndex...]
+        guard let close = after.range(of: String(run)) else {
+            // An unclosed backtick run is literal text
+            outside += after
+            rest = ""
+            break
+        }
+        rest = after[close.upperBound...]
+    }
+    outside += rest
+    let characters = Array(outside)
+    for (index, character) in characters.enumerated() where character == "<" && index + 1 < characters.count {
+        let next = characters[index + 1]
+        if next == "/" || (next.isASCII && next.isLetter) { return true }
+    }
+    return false
+}
 
 // Parse one changelog page; problems are recorded against its path.
 func parse(_ path: String, language: String) -> [Section] {
@@ -75,12 +116,32 @@ func parse(_ path: String, language: String) -> [Section] {
         fail("\(path): missing (every guide language has its changelog.md)")
         return []
     }
+    let titles = titlesByLanguage[language]
+    if titles == nil { fail("\(path): no titles known for \(language) (add them to titlesByLanguage)") }
     var lines = text.components(separatedBy: "\n")
     var offset = 0
     if lines.first == "---", let end = lines.dropFirst().firstIndex(of: "---") {
-        let front = lines[1..<end]
-        for key in ["title", "description", "order"] where !front.contains(where: { $0.hasPrefix(key + ": ") }) {
+        var front: [String: String] = [:]
+        for (index, line) in lines[1..<end].enumerated() {
+            let place = "\(path):\(index + 2)"
+            guard let found = matches(#"^([A-Za-z0-9_-]+): (\S.*)$"#, line) else {
+                fail("\(place): front matter line is not `key: value`")
+                continue
+            }
+            let key = found[1]
+            if !frontMatterKeys.contains(key) {
+                fail("\(place): unknown front matter key `\(key)` (only \(frontMatterKeys.joined(separator: ", ")))")
+            } else if front[key] != nil {
+                fail("\(place): front matter key `\(key)` given twice")
+            } else {
+                front[key] = found[2]
+            }
+        }
+        for key in frontMatterKeys where front[key] == nil {
             fail("\(path): front matter lacks `\(key):`")
+        }
+        if let titles, let title = front["title"], title != titles.page {
+            fail("\(path): title must be `\(titles.page)`, found `\(title)`")
         }
         offset = end + 1
         lines = Array(lines[(end + 1)...])
@@ -93,8 +154,9 @@ func parse(_ path: String, language: String) -> [Section] {
     for (index, line) in lines.enumerated() {
         let number = index + offset + 1
         let place = "\(path):\(number)"
-        if line.hasPrefix("```") { inFence.toggle(); continue }
+        if line.trimmingCharacters(in: .whitespaces).hasPrefix("```") { inFence.toggle(); continue }
         if inFence { continue }
+        if hasRawHTML(line) { fail("\(place): no raw HTML on a guide page (put it in `code` or write Markdown)") }
         if line.hasPrefix("# ") { fail("\(place): no h1 on a guide page"); continue }
         if line.hasPrefix("#### ") { fail("\(place): only ## and ### headings"); continue }
         if line.hasPrefix("## ") {
@@ -102,8 +164,8 @@ func parse(_ path: String, language: String) -> [Section] {
             if line.hasSuffix(" {#unreleased}") {
                 section = Section(line: number, version: nil, date: nil, anchor: "unreleased")
                 if !sections.isEmpty { fail("\(place): Unreleased must be the first section") }
-                if language == "en" && line != "## Unreleased {#unreleased}" {
-                    fail("\(place): write it `## Unreleased {#unreleased}`")
+                if let titles, line != "## \(titles.unreleased) {#unreleased}" {
+                    fail("\(place): write it `## \(titles.unreleased) {#unreleased}`")
                 }
             } else if let found = matches(#"^## ([0-9.]+) - ([0-9]{4}-[0-9]{2}-[0-9]{2}) \{#([a-z0-9-]+)\}$"#, line),
                       let version = Version(found[1]) {
@@ -131,10 +193,8 @@ func parse(_ path: String, language: String) -> [Section] {
                 fail("\(place): groups are only Breaking, New and Fixed, anchored {#\(section.anchor)-breaking|new|fixed}")
                 continue
             }
-            if let titles = groupTitles[language] {
-                if found[1] != titles[kind] { fail("\(place): write it `### \(titles[kind]!) {#\(found[2])}`") }
-            } else {
-                fail("\(place): no group titles known for the language \(language) (add them to groupTitles)")
+            if let title = titles?.groups[kind], found[1] != title {
+                fail("\(place): write it `### \(title) {#\(found[2])}`")
             }
             if section.groups.contains(kind) {
                 fail("\(place): group {#\(found[2])} used twice")
@@ -145,6 +205,9 @@ func parse(_ path: String, language: String) -> [Section] {
             section.groups.append(kind)
             if !anchors.insert(found[2]).inserted { fail("\(place): anchor {#\(found[2])} used twice") }
         }
+    }
+    for section in sections where section.groups.isEmpty {
+        fail("\(path):\(section.line): section {#\(section.anchor)} has no group (Breaking, New or Fixed)")
     }
     // Versions strictly descending, dates never increasing
     let dated = sections.filter { $0.version != nil }
@@ -159,14 +222,27 @@ func parse(_ path: String, language: String) -> [Section] {
     return sections
 }
 
+// Set when git cannot be run at all: the check then exits 2, not 1
+var gitMissing = false
+
+// Release tags (`vX.Y.Z`, other names ignored) among the given tag names, one per line
+func releaseTags(_ names: String) -> [Version] {
+    names.split(whereSeparator: \.isNewline).compactMap { line in
+        let name = line.trimmingCharacters(in: .whitespaces)
+        return name.hasPrefix("v") ? Version(String(name.dropFirst())) : nil
+    }
+}
+
 func gitTags(_ folder: String) -> [Version]? {
+    if let names = ProcessInfo.processInfo.environment["CHANGELOG_TAGS"] { return releaseTags(names) }
     let process = Process()
     process.executableURL = URL(fileURLWithPath: "/usr/bin/env")
-    process.arguments = ["git", "-C", folder, "tag", "--list", "v*"]
+    process.arguments = ["git", "-C", folder, "tag", "--list"]
     let output = Pipe(), errorOutput = Pipe()
     process.standardOutput = output
     process.standardError = errorOutput
     do { try process.run() } catch {
+        gitMissing = true
         fail("git cannot be started (\(error.localizedDescription)): install git, it reads the release tags")
         return nil
     }
@@ -174,6 +250,7 @@ func gitTags(_ folder: String) -> [Version]? {
     let errorData = errorOutput.fileHandleForReading.readDataToEndOfFile()
     process.waitUntilExit()
     if process.terminationStatus == 127 {
+        gitMissing = true
         fail("git not found: install git, it reads the release tags")
         return nil
     }
@@ -182,9 +259,7 @@ func gitTags(_ folder: String) -> [Version]? {
         fail("git tag failed in \(folder): \(message)")
         return nil
     }
-    return String(decoding: data, as: UTF8.self).split(separator: "\n").compactMap { name in
-        name.hasPrefix("v") ? Version(String(name.dropFirst())) : nil
-    }
+    return releaseTags(String(decoding: data, as: UTF8.self))
 }
 
 let arguments = CommandLine.arguments
@@ -231,7 +306,7 @@ if let tags = gitTags(gitFolder), let reference = languages.first {
     } else {
         if !dated.isEmpty {
             fail("no release tag is visible, yet the changelog has dated sections: tag each release vX.Y.Z, or, on a "
-                 + "shallow CI checkout, fetch the tags (actions/checkout with fetch-depth: 0)")
+                 + "shallow CI checkout, fetch the tags (fetch-depth: 0) in actions/checkout")
         }
         wanted = "Unreleased"
     }
@@ -250,4 +325,4 @@ if errors.isEmpty {
     exit(0)
 }
 for message in errors { FileHandle.standardError.write(Data((message + "\n").utf8)) }
-exit(1)
+exit(gitMissing ? 2 : 1)

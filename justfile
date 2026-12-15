@@ -29,6 +29,7 @@ changelog-tool:
 # Check the guide's changelog pages: same sections in every language, newest first, one section per release tag, status = latest tag
 [macos]
 changelog-check: changelog-tool
+    @git --version >/dev/null || { echo "changelog-check: git is required, it reads the release tags" >&2; exit 2; }
     ./build/changelog-check wiki/guide .
 
 # Download the pinned linters (ShellCheck, actionlint) into build/tools, checked against their SHA-256
