@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # Tests of scripts/changelog-check.swift (built as build/changelog-check by `just changelog-tool`): the repository's
 # own guide passes; in a scratch repository with a two-language guide, a good page passes and each kind of fault is
-# refused with its message (languages out of step, order, dates, groups, anchors, tags, status), with and without
-# release tags; and the CI checkout fetches the tags.
+# refused with its message (front matter, titles, raw HTML, languages out of step, order, dates, groups, anchors, tags,
+# status), with and without release tags, with the tags read from git or from CHANGELOG_TAGS; git missing exits 2;
+# and every workflow that runs `just ci` fetches the tags.
 #
 #   tests/changelog-check.sh
 set -euo pipefail
@@ -14,9 +15,15 @@ work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 
 (cd "$repo" && "$check" wiki/guide . >/dev/null)
-# The CI checkout must bring the tags, or the check sees none
-grep -qE '^ +fetch-depth: 0$' "$repo/.github/workflows/ci.yml" \
-  || { echo "ci.yml: actions/checkout must set fetch-depth: 0 so the release tags are visible" >&2; exit 1; }
+# Every workflow that runs `just ci` must check out with the tags, or the check sees none
+gates=0
+for workflow in "$repo"/.github/workflows/*.yml; do
+  grep -qE 'run: just ci$' "$workflow" || continue
+  gates=$((gates + 1))
+  grep -qE '^ +fetch-depth: 0$' "$workflow" \
+    || { echo "$workflow: actions/checkout must set fetch-depth: 0 so the release tags are visible" >&2; exit 1; }
+done
+[ "$gates" -gt 0 ] || { echo "no workflow runs just ci" >&2; exit 1; }
 
 guide="$work/wiki/guide"
 mkdir -p "$guide/en" "$guide/fr"
@@ -28,9 +35,11 @@ gitc commit -q --allow-empty -m one
 index() {
   printf -- '---\ntitle: App\ndescription: An app.\nstatus: %s\norder: 1\n---\n\n## About {#about}\n' "$2" >"$guide/$1/index.md"
 }
-# page LANG: the changelog from stdin, after its front matter
+# page LANG: the changelog from stdin, after its front matter (the page title in LANG)
 page() {
-  { printf -- '---\ntitle: Changelog\ndescription: What changed.\norder: 2\n---\n\n'; cat; } >"$guide/$1/changelog.md"
+  local title=Changelog
+  [ "$1" = fr ] && title="Journal des versions"
+  { printf -- '---\ntitle: %s\ndescription: What changed.\norder: 2\n---\n\n' "$title"; cat; } >"$guide/$1/changelog.md"
 }
 good_en() {
   page en <<'PAGE'
@@ -38,7 +47,7 @@ good_en() {
 
 ### New {#unreleased-new}
 
-- Something.
+- Something, where 1 < 2 and `a <b> c` is code.
 
 ## 0.3.0 - 2026-12-02 {#v0-3-0}
 
@@ -52,6 +61,8 @@ good_en() {
 
 ```text
 ## not a heading inside a fence
+# nor an h1
+<div>no raw HTML check inside a fence</div>
 ```
 
 ## 0.2.0 - 2026-12-01 {#v0-2-0}
@@ -69,7 +80,7 @@ PAGE
 }
 good_fr() {
   page fr <<'PAGE'
-## Non publié {#unreleased}
+## Pas encore publié {#unreleased}
 
 ### Nouveautés {#unreleased-new}
 
@@ -130,9 +141,10 @@ edit() {
 reset
 index en Unreleased; index fr Unreleased
 refused "dated sections without any tag" "no release tag is visible"
-page en <<<'## Unreleased {#unreleased}'
-page fr <<<'## Non publié {#unreleased}'
+printf '## Unreleased {#unreleased}\n\n### New {#unreleased-new}\n\n- First.\n' | page en
+printf '## Pas encore publié {#unreleased}\n\n### Nouveautés {#unreleased-new}\n\n- Premier.\n' | page fr
 passes "never released: Unreleased only"
+CHANGELOG_TAGS="" passes "never released: CHANGELOG_TAGS set but empty"
 index en "Version 0.1.0"
 refused "never released: status" "status must be \`status: Unreleased\`"
 
@@ -170,6 +182,10 @@ reset; edit en "## 0.2.0 - 2026-12-01 {#v0-2-0}" "## 0.2.0 - 2026-12-01"
 refused "section without anchor" "a section is \`## X.Y.Z - YYYY-MM-DD {#vX-Y-Z}\`"
 reset; edit en "## 0.2.0 - 2026-12-01 {#v0-2-0}" "## v0.2.0 - 2026-12-01 {#v0-2-0}"
 refused "section not a version" "a section is \`## X.Y.Z - YYYY-MM-DD {#vX-Y-Z}\`"
+reset; edit fr "## Pas encore publié {#unreleased}" "## Non publié {#unreleased}"
+refused "Unreleased spelled otherwise in French" "write it \`## Pas encore publié {#unreleased}\`"
+reset; edit en "### Fixed {#v0-2-0-fixed}" ""; edit fr "### Corrections {#v0-2-0-fixed}" ""
+refused "a section with no group" "section {#v0-2-0} has no group"
 reset; edit en "### Fixed {#v0-2-0-fixed}" "### Changed {#v0-2-0-changed}"
 refused "group not Breaking, New or Fixed" "groups are only Breaking, New and Fixed"
 reset; edit en "### Fixed {#v0-2-0-fixed}" "### Fixed {#v0-3-0-fixed}"
@@ -179,7 +195,7 @@ refused "English group title" "write it \`### Fixed {#v0-2-0-fixed}\`"
 reset; edit fr "### Corrections {#v0-2-0-fixed}" "### Fixed {#v0-2-0-fixed}"
 refused "French group title" "write it \`### Corrections {#v0-2-0-fixed}\`"
 reset; mkdir -p "$guide/de"; index de "Version 0.3.0"; cp "$guide/en/changelog.md" "$guide/de/changelog.md"
-refused "a language without known group titles" "no group titles known for the language de"
+refused "a language without known titles" "no titles known for de"
 rm -r "$guide/de"
 reset; edit en "### Breaking {#v0-3-0-breaking}" "### New {#v0-3-0-new}"
 refused "group twice" "group {#v0-3-0-new} used twice"
@@ -193,6 +209,22 @@ reset; awk 'NR != 3' "$guide/en/changelog.md" >"$work/body" && mv "$work/body" "
 refused "front matter without description" "front matter lacks \`description:\`"
 reset; tail -n +6 "$guide/en/changelog.md" >"$work/body" && mv "$work/body" "$guide/en/changelog.md"
 refused "no front matter" "no front matter"
+reset; { echo; cat "$guide/en/changelog.md"; } >"$work/body" && mv "$work/body" "$guide/en/changelog.md"
+refused "front matter not on the first line" "no front matter"
+reset; edit en "order: 2" "order: 2\nstatus: Unreleased"
+refused "unknown front matter key" "unknown front matter key \`status\`"
+reset; edit en "order: 2" "order: 2\n  more text"
+refused "front matter line not key: value" "front matter line is not \`key: value\`"
+reset; edit en "order: 2" "order: 2\norder: 3"
+refused "front matter key twice" "front matter key \`order\` given twice"
+reset; edit en "title: Changelog" "title: Release notes"
+refused "English page title" "title must be \`Changelog\`"
+reset; edit fr "title: Journal des versions" "title: Changelog"
+refused "French page title" "title must be \`Journal des versions\`"
+reset; edit en "- First version." "- First <b>version</b>."
+refused "raw HTML tag" "no raw HTML"
+reset; edit fr "- Première version." "- Première version.</p>"
+refused "raw HTML closing tag" "no raw HTML"
 
 gitc tag v0.4.0
 reset; index en "Version 0.4.0"; index fr "Version 0.4.0"
@@ -203,10 +235,19 @@ gitc tag v0.1.5
 reset
 refused "a dated section without its tag" "section 0.2.0 has no tag v0.2.0"
 
+# CHANGELOG_TAGS replaces git when set: git's tags (v0.1.5, v0.3.0) are ignored, and git is never started
+reset
+CHANGELOG_TAGS=$'v0.2.0\nv0.3.0\nnot-a-version' passes "tags from CHANGELOG_TAGS"
+CHANGELOG_TAGS=$'v0.2.0\nv0.3.0' PATH="$work/no-bin" passes "CHANGELOG_TAGS needs no git"
+CHANGELOG_TAGS=$'v0.2.0\nv0.3.0\nv0.4.0' refused "a CHANGELOG_TAGS tag without its section" "tag v0.4.0 has no section"
+CHANGELOG_TAGS="" refused "CHANGELOG_TAGS empty: no tag" "fetch the tags (fetch-depth: 0)"
+
 # git missing: a PATH without git
 reset
 cases=$((cases + 1))
-if PATH="$work/no-bin" "$check" "$guide" "$work" >"$work/out" 2>&1; then echo "test git missing: not refused" >&2; exit 1; fi
+status=0
+PATH="$work/no-bin" "$check" "$guide" "$work" >"$work/out" 2>&1 || status=$?
+[ "$status" -eq 2 ] || { echo "test git missing: exit $status, expected 2" >&2; cat "$work/out" >&2; exit 1; }
 grep -qF "git not found" "$work/out" || { echo "test git missing: no clear message" >&2; cat "$work/out" >&2; exit 1; }
 
 echo "changelog-check: $cases cases pass"
