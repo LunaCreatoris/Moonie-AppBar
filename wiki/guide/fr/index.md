@@ -58,3 +58,4 @@ désactiver, puis tu appuies sur **Refresh**. `just list` affiche la même liste
   change n'y apparaît pas).
 - macOS 26 ou plus récent.
 - Les éléments d'Apple (Wi-Fi, son, batterie, horloge…) gardent leurs propres réglages et ne vont pas dans le tiroir.
+- Ce qui a changé à chaque version, et ce qu'il faut faire en mettant à jour : [Journal des versions](changelog.md).

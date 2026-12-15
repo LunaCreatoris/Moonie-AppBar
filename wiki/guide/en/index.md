@@ -54,3 +54,4 @@ switch: AppBar opens **System Settings > Menu Bar** and says which app to switch
 - The drawer shows each app's own icon, not its live menu bar icon (a badge or a changing state is not shown).
 - macOS 26 or later.
 - Apple's own items (Wi-Fi, sound, battery, clock…) keep their own settings and are not in the drawer.
+- What changed in each version, and what to do when you update: [Changelog](changelog.md).
