@@ -4,7 +4,7 @@
 // - an optional `## Unreleased {#unreleased}` comes first, then `## X.Y.Z - YYYY-MM-DD {#vX-Y-Z}` sections, versions
 //   strictly descending and dates never increasing;
 // - groups are only Breaking, New and Fixed (anchors `<section>-breaking|new|fixed`), in that order, titled in the
-//   page's language (en Breaking / New / Fixed, fr Incompatibilités / Nouveautés / Corrections);
+//   page's language (en Breaking / New / Fixed, fr Changements incompatibles / Nouveautés / Corrections);
 // - every `vX.Y.Z` tag has its section, and every dated section from the oldest tag on has its tag;
 // - with no tag: no dated section and `status: Unreleased`; else `status: Version <latest tag>` in every index.md.
 //
@@ -66,7 +66,7 @@ let groupOrder = ["breaking", "new", "fixed"]
 // Group titles by guide language (frozen convention): the anchor says the kind, the title is the page's language
 let groupTitles: [String: [String: String]] = [
     "en": ["breaking": "Breaking", "new": "New", "fixed": "Fixed"],
-    "fr": ["breaking": "Incompatibilités", "new": "Nouveautés", "fixed": "Corrections"],
+    "fr": ["breaking": "Changements incompatibles", "new": "Nouveautés", "fixed": "Corrections"],
 ]
 
 // Parse one changelog page; problems are recorded against its path.

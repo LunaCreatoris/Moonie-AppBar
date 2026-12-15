@@ -18,7 +18,7 @@ order: 1
 
 ## 0.5.0 - 2026-11-26 {#v0-5-0}
 
-### Incompatibilités {#v0-5-0-breaking}
+### Changements incompatibles {#v0-5-0-breaking}
 
 - L'app s'appelle désormais Moonie-AppBar : c'est `Moonie-AppBar.app`, et non plus `MoonieAppBar.app`. Fais pointer
   tout ce qui lance l'ancienne (un élément d'ouverture, un lanceur, un script) vers `Moonie-AppBar.app`, puis

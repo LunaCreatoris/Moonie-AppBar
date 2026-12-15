@@ -77,7 +77,7 @@ good_fr() {
 
 ## 0.3.0 - 2026-12-02 {#v0-3-0}
 
-### Incompatibilités {#v0-3-0-breaking}
+### Changements incompatibles {#v0-3-0-breaking}
 
 - Renommé : pointe vers le nouveau nom.
 
@@ -183,7 +183,7 @@ refused "a language without known group titles" "no group titles known for the l
 rm -r "$guide/de"
 reset; edit en "### Breaking {#v0-3-0-breaking}" "### New {#v0-3-0-new}"
 refused "group twice" "group {#v0-3-0-new} used twice"
-reset; edit en "### Breaking {#v0-3-0-breaking}" "### Fixed {#v0-3-0-fixed}"; edit fr "### Incompatibilités {#v0-3-0-breaking}" "### Corrections {#v0-3-0-fixed}"
+reset; edit en "### Breaking {#v0-3-0-breaking}" "### Fixed {#v0-3-0-fixed}"; edit fr "### Changements incompatibles {#v0-3-0-breaking}" "### Corrections {#v0-3-0-fixed}"
 refused "groups out of order" "groups go Breaking, New, Fixed"
 reset; edit en "- First version." "# Changelog"
 refused "an h1" "no h1 on a guide page"
