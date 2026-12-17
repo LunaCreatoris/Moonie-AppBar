@@ -10,8 +10,8 @@ order: 1
 
 - AppBar peut te prévenir quand une nouvelle version est publiée. À son premier lancement, il demande s'il peut
   vérifier ; si tu acceptes, il interroge GitHub une fois par jour, n'envoie que son numéro de version et ne
-  télécharge jamais rien. Le menu du clic droit active ou coupe la vérification, et vérifie tout de suite avec
-  **Check for updates now**.
+  télécharge jamais rien. Le menu du clic droit active ou désactive la vérification, et
+  **Check for updates now** vérifie tout de suite.
 
 ## 0.5.1 - 2026-12-11 {#v0-5-1}
 

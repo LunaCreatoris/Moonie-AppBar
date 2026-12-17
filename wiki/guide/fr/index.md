@@ -46,16 +46,16 @@ désactiver, puis tu appuies sur **Refresh**. `just list` affiche la même liste
 
 ## Mises à jour {#updates}
 
-À son premier lancement, AppBar demande s'il peut vérifier les mises à jour. Avec **Check automatically**, il demande
-à GitHub, à chaque lancement puis une fois par jour, si une version plus récente est publiée. Il n'envoie que son
-numéro de version, et ne télécharge ni n'installe jamais rien. Avec **Do not check**, ou si la question est fermée,
-il ne contacte rien.
+À son premier lancement, AppBar demande s'il peut vérifier les mises à jour. Avec **Check automatically**, il interroge
+GitHub, à chaque lancement puis une fois par jour, si une version plus récente est publiée. Il n'envoie que son
+numéro de version, et ne télécharge ni n'installe jamais rien. Avec **Do not check**, ou si tu fermes la question
+sans répondre, il ne se connecte à rien.
 
 Quand une version plus récente est publiée, **Version X.Y.Z is available** s'affiche en haut du tiroir et du menu du
-clic droit : un clic ouvre la page de cette version. Pour mettre à jour, suis les étapes de la version.
+clic droit : un clic ouvre la page de cette version. Pour mettre à jour, suis les étapes indiquées sur cette page.
 
-Le menu du clic droit garde le choix : **Check for updates automatically** active ou coupe la vérification, et
-**Check for updates now** vérifie tout de suite et donne le résultat.
+Le choix se change dans le menu du clic droit : **Check for updates automatically** active ou désactive la
+vérification, et **Check for updates now** vérifie tout de suite et affiche le résultat.
 
 ## Bon à savoir {#good-to-know}
 
