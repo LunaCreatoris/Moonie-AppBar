@@ -101,7 +101,18 @@ func updateCheckTests() {
               "https://github.com.evil.example/LunaCreatoris/Moonie-AppBar/releases/tag/v1.0.0",
               "https://github.com/LunaCreatoris/Moonie-AppBar/releases/tag/v1 0",
               "javascript:alert(1)//https://github.com/LunaCreatoris/Moonie-AppBar/releases/",
-              "HTTPS://GITHUB.COM/LunaCreatoris/Moonie-AppBar/releases/tag/v1.0.0"] as [String?] {
+              "HTTPS://GITHUB.COM/LunaCreatoris/Moonie-AppBar/releases/tag/v1.0.0",
+              "https://github.com/LunaCreatoris/Moonie-AppBar/releases/%2e%2e/%2e%2e/Other/releases/tag/v1.0.0",
+              "https://github.com/LunaCreatoris/Moonie-AppBar/releases/%2E%2E/x",
+              "https://github.com/LunaCreatoris/Moonie-AppBar/releases/../../Other/releases/tag/v1.0.0",
+              "https://github.com/LunaCreatoris/Moonie-AppBar/releases/tag/../../../x",
+              "https://github.com/LunaCreatoris/Moonie-AppBar/releases/@evil.example/x",
+              "https://github.com@evil.example/LunaCreatoris/Moonie-AppBar/releases/tag/v1.0.0",
+              "https://github.com/LunaCreatoris/Moonie-AppBar/releases/tag/v1.0.0?next=https://evil.example",
+              "https://github.com/LunaCreatoris/Moonie-AppBar/releases/tag/v1.0.0#https://evil.example",
+              "https://api.github.com/LunaCreatoris/Moonie-AppBar/releases/tag/v1.0.0",
+              "https://gist.github.com/LunaCreatoris/Moonie-AppBar/releases/tag/v1.0.0",
+              "https://github.com:8443/LunaCreatoris/Moonie-AppBar/releases/tag/v1.0.0"] as [String?] {
     check(releasePage(bad) == latest, "an unexpected html_url falls back to the latest page: \(String(describing: bad))")
   }
 
