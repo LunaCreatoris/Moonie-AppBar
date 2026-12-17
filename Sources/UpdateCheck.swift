@@ -10,8 +10,13 @@ let releasesLatestPage = URL(string: "https://github.com/\(releaseRepository)/re
 private let releasesPagePrefix = "https://github.com/\(releaseRepository)/releases/"
 private let latestReleaseAPI = URL(string: "https://api.github.com/repos/\(releaseRepository)/releases/latest")!
 private let requestTimeout: TimeInterval = 10
-/// At most one automatic check per this interval while the app runs.
+/// At most one answered automatic check (an update, the latest version or a 404) per this interval.
 let automaticCheckInterval: TimeInterval = 24 * 60 * 60
+/// The automatic checks run on an hourly tick, which may fire up to its tolerance late.
+let hourlyTickInterval: TimeInterval = 60 * 60
+let hourlyTickTolerance: TimeInterval = 5 * 60
+/// At most one automatic attempt per hour: a tick that fired late does not make the next one wait an extra hour.
+let automaticAttemptSpacing: TimeInterval = hourlyTickInterval - hourlyTickTolerance
 
 /// A release version, MAJOR.MINOR.PATCH, compared numerically.
 struct ReleaseVersion: Comparable, CustomStringConvertible {
@@ -182,14 +187,23 @@ enum CheckTrigger {
 }
 
 /// Whether a check runs now. Check now always does; an automatic one only once the question is answered and the
-/// switch is on: at each launch, then once 24 hours have passed since the last check (or the clock moved back).
-func shouldCheck(_ trigger: CheckTrigger, asked: Bool, enabled: Bool, lastCheck: Date?, now: Date) -> Bool {
+/// switch is on: at each launch, then on a tick once 24 hours have passed since the last answered check and an
+/// hour since the last automatic attempt. A failed check (offline at login, rate limit…) is not an answer, so the
+/// next tick tries again. A time in the future (the clock moved back) counts as due.
+func shouldCheck(_ trigger: CheckTrigger, asked: Bool, enabled: Bool, lastAnswer: Date?, lastAttempt: Date?,
+                 now: Date) -> Bool {
   if trigger == .manual { return true }
   guard asked, enabled else { return false }
   if trigger == .launch { return true }
-  guard let lastCheck else { return true }
-  return lastCheck > now || now.timeIntervalSince(lastCheck) >= automaticCheckInterval
+  func elapsed(since last: Date?, _ interval: TimeInterval) -> Bool {
+    guard let last else { return true }
+    return last > now || now.timeIntervalSince(last) >= interval
+  }
+  return elapsed(since: lastAnswer, automaticCheckInterval) && elapsed(since: lastAttempt, automaticAttemptSpacing)
 }
+
+/// Whether a result uses up the day: an update found or the latest version (a 404 included) does, a failure not.
+func countsAsAnswer(_ result: UpdateResult) -> Bool { result != .failed }
 
 /// The first-run question is asked once, also to a user updating from a version without it.
 func needsFirstRunQuestion(asked: Bool) -> Bool { !asked }
@@ -211,11 +225,13 @@ enum UpdateWindowContent {
 /// replaced: it is answered, or closed (Do not check), before anything else, so it is never asked again for nothing.
 func questionBlocksMenu(shown: UpdateWindowContent?) -> Bool { shown == .firstRunQuestion }
 
-/// The keys of the user defaults (shared contract), plus the time of the last check.
+/// The keys of the user defaults (shared contract), plus the times of the last answered check and of the last
+/// automatic attempt.
 enum UpdateDefaultsKey {
   static let asked = "updateCheckAsked"
   static let enabled = "updateCheckEnabled"
   static let lastCheck = "updateCheckLastTime"
+  static let lastAttempt = "updateCheckLastAttempt"
 }
 
 /// The update shown by the quiet sign in the menu and the drawer.

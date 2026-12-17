@@ -136,17 +136,39 @@ func updateCheckTests() {
   // When an automatic check runs.
   let now = Date(timeIntervalSinceReferenceDate: 800_000_000)
   let day: TimeInterval = 24 * 60 * 60
-  check(!shouldCheck(.launch, asked: false, enabled: true, lastCheck: nil, now: now), "never before the question is answered")
-  check(!shouldCheck(.periodic, asked: false, enabled: true, lastCheck: nil, now: now), "never periodically before the answer")
-  check(!shouldCheck(.launch, asked: true, enabled: false, lastCheck: nil, now: now), "never at launch when off")
-  check(!shouldCheck(.periodic, asked: true, enabled: false, lastCheck: nil, now: now), "never periodically when off")
-  check(shouldCheck(.launch, asked: true, enabled: true, lastCheck: now - 60, now: now), "once at every launch when on")
-  check(shouldCheck(.periodic, asked: true, enabled: true, lastCheck: nil, now: now), "periodically when never checked")
-  check(!shouldCheck(.periodic, asked: true, enabled: true, lastCheck: now - day + 1, now: now), "not within 24 hours")
-  check(shouldCheck(.periodic, asked: true, enabled: true, lastCheck: now - day, now: now), "once 24 hours have passed")
-  check(shouldCheck(.periodic, asked: true, enabled: true, lastCheck: now + 3600, now: now),
-        "a last check in the future (clock moved back) does not block the checks")
-  check(shouldCheck(.manual, asked: false, enabled: false, lastCheck: now, now: now), "Check now runs whatever the switch says")
+  let hour: TimeInterval = 60 * 60
+  func due(_ trigger: CheckTrigger, asked: Bool = true, enabled: Bool = true, answer: Date? = nil,
+           attempt: Date? = nil) -> Bool {
+    shouldCheck(trigger, asked: asked, enabled: enabled, lastAnswer: answer, lastAttempt: attempt, now: now)
+  }
+  check(!due(.launch, asked: false), "never before the question is answered")
+  check(!due(.periodic, asked: false), "never periodically before the answer")
+  check(!due(.launch, enabled: false), "never at launch when off")
+  check(!due(.periodic, enabled: false), "never periodically when off")
+  check(due(.launch, answer: now - 60, attempt: now - 60), "once at every launch when on")
+  check(due(.periodic), "periodically when never checked")
+  check(!due(.periodic, answer: now - day + 1, attempt: now - day + 1), "not within 24 hours of an answered check")
+  check(due(.periodic, answer: now - day, attempt: now - day), "once 24 hours have passed")
+  check(!due(.periodic, answer: now - 2 * hour, attempt: now - hour),
+        "an answered check within 24 hours blocks the ticks, whatever failed since")
+  check(due(.periodic, answer: now - 2 * day, attempt: now - hour),
+        "a failed automatic check (at login, before the network is up) is tried again at the next hourly tick")
+  check(due(.periodic, attempt: now - hour), "a first check that failed is tried again at the next hourly tick")
+  check(!due(.periodic, answer: now - 2 * day, attempt: now - 30 * 60), "at most one automatic attempt per hour")
+  check(hourlyTickTolerance == 5 * 60 && automaticAttemptSpacing == hour - hourlyTickTolerance,
+        "the attempt spacing allows for the tick firing up to its tolerance late")
+  check(due(.periodic, answer: now - 2 * day, attempt: now - hour + hourlyTickTolerance),
+        "the tick after one that fired late still tries again")
+  check(!due(.periodic, answer: now - 2 * day, attempt: now - automaticAttemptSpacing + 1), "not before the spacing")
+  check(due(.periodic, answer: now + hour, attempt: now - 2 * hour),
+        "an answered check in the future (clock moved back) does not block the checks")
+  check(due(.periodic, answer: now - 2 * day, attempt: now + hour),
+        "an attempt in the future (clock moved back) does not block the checks")
+  check(shouldCheck(.manual, asked: false, enabled: false, lastAnswer: now, lastAttempt: now, now: now),
+        "Check now runs whatever the switch says")
+  check(countsAsAnswer(.upToDate) && countsAsAnswer(.available(version: "0.6.0", page: latest)),
+        "the latest version (or a 404) and an update found count as the day's check")
+  check(!countsAsAnswer(.failed), "a failed check does not use up the day")
   check(needsFirstRunQuestion(asked: false), "the question is asked while it has never been answered")
   check(!needsFirstRunQuestion(asked: true), "the question is asked once")
   check(firstRunEnables(.checkAutomatically), "Check automatically turns the check on")

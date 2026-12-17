@@ -17,9 +17,14 @@ final class WindowRecorder: UpdateWindowShowing {
   func bringToFront() { broughtToFront += 1 }
 }
 
+/// A clock the tests move by hand.
+final class TestClock {
+  var now = Date(timeIntervalSinceReferenceDate: 800_000_000)
+}
+
 /// A controller over a fresh defaults suite, a fake fetcher and a fixed clock; the suite is removed afterwards.
 func withController(_ outcome: FetchOutcome = .response(status: 404, body: Data()), asked: Bool? = nil,
-                    enabled: Bool? = nil, now: Date = Date(timeIntervalSinceReferenceDate: 800_000_000),
+                    enabled: Bool? = nil, clock: TestClock = TestClock(),
                     _ body: (UpdateController, UserDefaults, FakeFetcher, WindowRecorder) -> Void) {
   let suite = "moonie-appbar-tests-\(UUID().uuidString)"
   let defaults = UserDefaults(suiteName: suite)!
@@ -28,7 +33,7 @@ func withController(_ outcome: FetchOutcome = .response(status: 404, body: Data(
   if let enabled { defaults.set(enabled, forKey: UpdateDefaultsKey.enabled) }
   let fetcher = FakeFetcher(outcome)
   let window = WindowRecorder()
-  let controller = UpdateController(defaults: defaults, fetcher: fetcher, running: "0.5.1", now: { now },
+  let controller = UpdateController(defaults: defaults, fetcher: fetcher, running: "0.5.1", now: { clock.now },
                                     onMain: { $0() })
   controller.window = window
   body(controller, defaults, fetcher, window)
@@ -101,11 +106,37 @@ func updateControllerTests() {
     check(fetcher.requests.count == 1, "Check now checks even when the switch is off")
     check(window.shown == [.result] && window.results.count == 1, "Check now shows its result")
     check(controller.available?.version == "0.6.0", "an update found is kept for the quiet sign")
-    check(defaults.object(forKey: UpdateDefaultsKey.lastCheck) as? Date == now, "a check records its time")
+    check(defaults.object(forKey: UpdateDefaultsKey.lastCheck) as? Date == now, "an answered check records its time")
+    check(defaults.object(forKey: UpdateDefaultsKey.lastAttempt) == nil, "Check now is not an automatic attempt")
     controller.windowClosed()
     check(controller.shown == nil && defaults.bool(forKey: UpdateDefaultsKey.enabled) == false,
           "closing a result changes no setting")
   }
+  // A failed automatic check: tried again at the next hourly tick, not before; an answer holds for 24 hours.
+  let clock = TestClock()
+  withController(.failure, asked: true, enabled: true, clock: clock) { controller, defaults, fetcher, _ in
+    controller.start()
+    check(defaults.object(forKey: UpdateDefaultsKey.lastAttempt) as? Date == now, "an automatic check records its attempt")
+    check(defaults.object(forKey: UpdateDefaultsKey.lastCheck) == nil, "a failed check does not record an answered check")
+    clock.now = now + 30 * 60
+    controller.tick()
+    check(fetcher.requests.count == 1, "no second automatic attempt within the hour")
+    clock.now = now + 60 * 60
+    controller.tick()
+    check(fetcher.requests.count == 2, "a failed check at launch is tried again at the next hourly tick")
+  }
+  let answeredClock = TestClock()
+  withController(asked: true, enabled: true, clock: answeredClock) { controller, defaults, fetcher, _ in
+    controller.start()
+    check(defaults.object(forKey: UpdateDefaultsKey.lastCheck) as? Date == now, "a 404 counts as the day's check")
+    answeredClock.now = now + 23 * 60 * 60
+    controller.tick()
+    check(fetcher.requests.count == 1, "no automatic check within 24 hours of an answer")
+    answeredClock.now = now + 24 * 60 * 60
+    controller.tick()
+    check(fetcher.requests.count == 2, "the next automatic check comes 24 hours after the answer")
+  }
+
   withController(asked: false) { controller, defaults, fetcher, _ in
     controller.setEnabled(true)
     check(defaults.bool(forKey: UpdateDefaultsKey.asked) && defaults.bool(forKey: UpdateDefaultsKey.enabled),

@@ -35,6 +35,7 @@ final class UpdateController {
   var asked: Bool { defaults.bool(forKey: UpdateDefaultsKey.asked) }
   var enabled: Bool { defaults.bool(forKey: UpdateDefaultsKey.enabled) }
   private var lastCheck: Date? { defaults.object(forKey: UpdateDefaultsKey.lastCheck) as? Date }
+  private var lastAttempt: Date? { defaults.object(forKey: UpdateDefaultsKey.lastAttempt) as? Date }
 
   /// At launch: the first-run question until it is answered, else the launch check. Showing the question stores
   /// nothing, so quitting while it is open asks it again at the next launch.
@@ -88,11 +89,15 @@ final class UpdateController {
   }
 
   private func run(_ trigger: CheckTrigger, then done: @escaping (UpdateResult) -> Void) {
-    guard shouldCheck(trigger, asked: asked, enabled: enabled, lastCheck: lastCheck, now: now()) else { return }
-    defaults.set(now(), forKey: UpdateDefaultsKey.lastCheck)
+    guard shouldCheck(trigger, asked: asked, enabled: enabled, lastAnswer: lastCheck, lastAttempt: lastAttempt,
+                      now: now())
+    else { return }
+    // The attempt is recorded before the request, so a check that never answers still waits for the next tick.
+    if trigger != .manual { defaults.set(now(), forKey: UpdateDefaultsKey.lastAttempt) }
     checkForUpdate(fetcher: fetcher, running: running) { [weak self] result in
       self?.onMain {
         guard let self else { return }
+        if countsAsAnswer(result) { self.defaults.set(self.now(), forKey: UpdateDefaultsKey.lastCheck) }
         self.available = availableUpdate(after: result, previous: self.available)
         done(result)
       }
