@@ -19,6 +19,52 @@ func release(_ tag: String, _ page: String = "https://github.com/LunaCreatoris/M
   Data(#"{"tag_name": "\#(tag)", "html_url": "\#(page)", "name": "x", "draft": false}"#.utf8)
 }
 
+/// Serves a fixed answer to URLSession without any network, so the real fetcher can be run.
+final class StubProtocol: URLProtocol {
+  /// The body chunks sent one after another, and the Content-Length header announced (nil: none).
+  nonisolated(unsafe) static var chunks: [Data] = []
+  nonisolated(unsafe) static var announcedLength: Int?
+
+  override class func canInit(with request: URLRequest) -> Bool { true }
+  override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+
+  override func startLoading() {
+    var headers = ["Content-Type": "application/json"]
+    if let length = StubProtocol.announcedLength { headers["Content-Length"] = String(length) }
+    let response = HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: "HTTP/1.1", headerFields: headers)!
+    client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+    for chunk in StubProtocol.chunks { client?.urlProtocol(self, didLoad: chunk) }
+    client?.urlProtocolDidFinishLoading(self)
+  }
+
+  override func stopLoading() {}
+}
+
+/// Runs the real URLSession fetcher against the stub and waits for its outcome.
+func fetchedThroughSession(chunks: [Data], announcedLength: Int? = nil) -> FetchOutcome? {
+  StubProtocol.chunks = chunks
+  StubProtocol.announcedLength = announcedLength
+  let configuration = releaseSessionConfiguration()
+  configuration.protocolClasses = [StubProtocol.self]
+  let done = DispatchSemaphore(value: 0)
+  var outcome: FetchOutcome?
+  URLSessionReleaseFetcher(configuration: configuration).fetch(releaseRequest(running: "0.5.1")) {
+    outcome = $0
+    done.signal()
+  }
+  return done.wait(timeout: .now() + 10) == .success ? outcome : nil
+}
+
+func isFailure(_ outcome: FetchOutcome?) -> Bool {
+  if case .failure? = outcome { return true }
+  return false
+}
+
+func bodySize(_ outcome: FetchOutcome?) -> Int? {
+  if case let .response(_, body)? = outcome { return body.count }
+  return nil
+}
+
 func checked(_ outcome: FetchOutcome, running: String = "0.5.1") -> UpdateResult {
   var result: UpdateResult?
   checkForUpdate(fetcher: FakeFetcher(outcome), running: running) { result = $0 }
@@ -128,6 +174,18 @@ func updateCheckTests() {
   checkForUpdate(fetcher: fake, running: "0.5.1") { _ in }
   check(fake.requests.count == 1 && fake.requests.first?.url == releaseRequest(running: "0.5.1").url,
         "a check sends exactly one request")
+
+  // The real fetcher caps the answer at 1 MiB: a bigger one is cancelled and counts as a failure.
+  let mebibyte = 1 << 20
+  check(maximumResponseBytes == mebibyte, "an answer is capped at 1 MiB")
+  check(bodySize(fetchedThroughSession(chunks: [release("v0.6.0")])) == release("v0.6.0").count,
+        "a normal answer comes through the real fetcher whole")
+  check(bodySize(fetchedThroughSession(chunks: Array(repeating: Data(count: mebibyte / 4), count: 4))) == mebibyte,
+        "an answer of exactly 1 MiB is kept")
+  check(isFailure(fetchedThroughSession(chunks: Array(repeating: Data(count: mebibyte / 4), count: 4) + [Data(count: 1)])),
+        "an answer that grows past 1 MiB while it streams is cancelled: failure")
+  check(isFailure(fetchedThroughSession(chunks: [release("v0.6.0")], announcedLength: 2 * mebibyte)),
+        "an answer announcing more than 1 MiB is refused before its body: failure")
 
   // What the user sees.
   check(UpdateTexts.updateLine("0.6.0") == "Version 0.6.0 is available", "the quiet sign names the version")

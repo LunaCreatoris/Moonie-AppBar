@@ -94,15 +94,54 @@ protocol ReleaseFetching {
   func fetch(_ request: URLRequest, completion: @escaping (FetchOutcome) -> Void)
 }
 
-/// The real HTTP layer, over an ephemeral URLSession. Its completion runs on a background queue.
+/// The largest answer read: GitHub's latest release is a few kilobytes, so anything past 1 MiB is not trusted.
+let maximumResponseBytes = 1 << 20
+
+/// The real HTTP layer, over an ephemeral URLSession. Its completion runs on a background queue. An answer that
+/// announces more than maximumResponseBytes, or grows past it while it streams, is cancelled and is a failure.
 struct URLSessionReleaseFetcher: ReleaseFetching {
+  var configuration: URLSessionConfiguration = releaseSessionConfiguration()
+
   func fetch(_ request: URLRequest, completion: @escaping (FetchOutcome) -> Void) {
-    let session = URLSession(configuration: releaseSessionConfiguration())
-    session.dataTask(with: request) { data, response, error in
-      session.finishTasksAndInvalidate()
-      guard error == nil, let http = response as? HTTPURLResponse else { return completion(.failure) }
-      completion(.response(status: http.statusCode, body: data ?? Data()))
-    }.resume()
+    let session = URLSession(configuration: configuration, delegate: CappedBodyCollector(completion: completion),
+                             delegateQueue: nil)
+    session.dataTask(with: request).resume()
+    // The session keeps its delegate until its task ends, then lets it go.
+    session.finishTasksAndInvalidate()
+  }
+}
+
+/// Collects one answer's body on the session's serial delegate queue, and stops it past the cap.
+private final class CappedBodyCollector: NSObject, URLSessionDataDelegate {
+  private let completion: (FetchOutcome) -> Void
+  private var body = Data()
+  private var tooLarge = false
+
+  init(completion: @escaping (FetchOutcome) -> Void) { self.completion = completion }
+
+  func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive response: URLResponse,
+                  completionHandler: @escaping (URLSession.ResponseDisposition) -> Void) {
+    // An unknown length is -1: it is checked while the body streams.
+    if response.expectedContentLength > Int64(maximumResponseBytes) {
+      tooLarge = true
+      return completionHandler(.cancel)
+    }
+    completionHandler(.allow)
+  }
+
+  func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive data: Data) {
+    guard !tooLarge else { return }
+    if body.count + data.count > maximumResponseBytes {
+      tooLarge = true
+      body = Data()
+      return dataTask.cancel()
+    }
+    body.append(data)
+  }
+
+  func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
+    guard !tooLarge, error == nil, let http = task.response as? HTTPURLResponse else { return completion(.failure) }
+    completion(.response(status: http.statusCode, body: body))
   }
 }
 
