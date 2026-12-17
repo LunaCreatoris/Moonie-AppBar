@@ -10,11 +10,11 @@ package_zip := "build/Moonie-AppBar-" + version + ".zip"
 default:
     @just --list
 
-# Run the tests of the decision logic (Sources/Core.swift), of the workflow check, of the goldens script and of the changelog check
+# Run the tests of the decision logic (Sources/Core.swift, Sources/UpdateCheck.swift), of the workflow check, of the goldens script and of the changelog check
 [macos]
 test: changelog-tool
     mkdir -p build
-    /usr/bin/swiftc -warnings-as-errors -o build/core-tests Sources/Core.swift tests/main.swift
+    /usr/bin/swiftc -warnings-as-errors -o build/core-tests Sources/Core.swift Sources/UpdateCheck.swift tests/main.swift tests/UpdateCheckTests.swift
     ./build/core-tests
     bash tests/check-workflows.sh
     bash tests/goldens.sh
@@ -41,8 +41,8 @@ lint-tools:
 [macos]
 lint: lint-tools
     /usr/bin/swiftc -typecheck -warnings-as-errors Sources/*.swift
-    /usr/bin/swiftc -typecheck -warnings-as-errors Sources/Core.swift tests/main.swift
-    /usr/bin/swiftc -typecheck -warnings-as-errors Sources/Core.swift Sources/Views.swift tests/capture/main.swift
+    /usr/bin/swiftc -typecheck -warnings-as-errors Sources/Core.swift Sources/UpdateCheck.swift tests/main.swift tests/UpdateCheckTests.swift
+    /usr/bin/swiftc -typecheck -warnings-as-errors Sources/Core.swift Sources/UpdateCheck.swift Sources/Views.swift tests/capture/main.swift
     /usr/bin/swiftc -typecheck -warnings-as-errors -module-name ChangelogCheck scripts/changelog-check.swift
     build/tools/shellcheck scripts/*.sh tests/*.sh
     build/tools/actionlint -shellcheck build/tools/shellcheck
@@ -80,7 +80,7 @@ verify: build
 [macos]
 capture-tool:
     mkdir -p build
-    /usr/bin/swiftc -warnings-as-errors -o build/capture Sources/Core.swift Sources/Views.swift tests/capture/main.swift
+    /usr/bin/swiftc -warnings-as-errors -o build/capture Sources/Core.swift Sources/UpdateCheck.swift Sources/Views.swift tests/capture/main.swift
 
 # Regenerate the GUI goldens and their MACOS_VERSION (the reference set comes from the goldens workflow on GitHub)
 [macos]

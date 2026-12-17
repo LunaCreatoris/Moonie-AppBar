@@ -98,3 +98,22 @@ render(Views.manage([], trusted: true, note: "", target: nil, pick: nil, setting
        named: "manage-empty")
 render(Views.manage([], trusted: false, note: "", target: nil, pick: nil, settings: nil, refresh: nil).view,
        named: "manage-no-permission")
+
+// The opt-in update check: the first-run question, each Check now result, and the quiet sign at the top of the
+// drawer. The right-click menu (switch on or off, the sign as a menu item) is a native NSMenu, drawn by macOS in
+// its own window and not capturable off screen, like the rest of that menu (decision register).
+let fixturePage = URL(string: "https://github.com/LunaCreatoris/Moonie-AppBar/releases/tag/v9.9.9")!
+render(Views.dialog(title: UpdateTexts.questionTitle, text: UpdateTexts.questionBody,
+                    buttons: [UpdateTexts.checkAutomatically, UpdateTexts.doNotCheck], target: nil, action: nil).view,
+       named: "update-first-run")
+render(Views.dialog(title: UpdateTexts.manualResult(.available(version: "9.9.9", page: fixturePage)), text: nil,
+                    buttons: [UpdateTexts.showRelease, UpdateTexts.ok], target: nil, action: nil).view,
+       named: "update-check-available")
+render(Views.dialog(title: UpdateTexts.manualResult(.upToDate), text: nil, buttons: [UpdateTexts.ok], target: nil,
+                    action: nil).view, named: "update-check-latest")
+render(Views.dialog(title: UpdateTexts.manualResult(.failed), text: nil, buttons: [UpdateTexts.ok], target: nil,
+                    action: nil).view, named: "update-check-failed")
+render(Views.withUpdateLine(Views.drawer(tiles(3), target: nil, action: nil).view, version: "9.9.9", target: nil,
+                            action: nil).view, named: "drawer-update-available")
+render(Views.withUpdateLine(Views.message(Texts.nothingHidden), version: "9.9.9", target: nil, action: nil).view,
+       named: "drawer-empty-update-available")

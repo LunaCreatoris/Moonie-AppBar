@@ -126,4 +126,62 @@ enum Views {
     stack.edgeInsets = NSEdgeInsets(top: 16, left: 16, bottom: 16, right: 16)
     return (stack, pickers, removes)
   }
+
+  /// A small question or answer of AppBar's own (first-run question, Check now result): a bold title, an
+  /// optional text, and its buttons on the right, the first one the default (Return) and the last one, when there
+  /// are several, the cancel one (Escape). Drawn by AppBar itself rather than by NSAlert so the goldens can pin it
+  /// (decision register). Returns the view and its buttons, in the order of `buttons`.
+  static func dialog(title: String, text: String?, buttons: [String], target: AnyObject?, action: Selector?)
+    -> (view: NSView, buttons: [NSButton])
+  {
+    let heading = NSTextField(wrappingLabelWithString: title)
+    heading.preferredMaxLayoutWidth = 320
+    heading.font = .boldSystemFont(ofSize: 13)
+    var lines: [NSView] = [heading]
+    if let text {
+      let body = message(text)
+      body.preferredMaxLayoutWidth = 320
+      lines.append(body)
+    }
+    let controls = buttons.enumerated().map { index, title -> NSButton in
+      let button = NSButton(title: title, target: target, action: action)
+      button.tag = index
+      if index == 0 { button.keyEquivalent = "\r" } else if index == buttons.count - 1 { button.keyEquivalent = "\u{1b}" }
+      return button
+    }
+    // The default button on the right, as macOS places it.
+    let row = NSStackView()
+    row.setViews(Array(controls.reversed()), in: .trailing)
+    row.orientation = .horizontal
+    row.spacing = 8
+    let stack = NSStackView(views: lines + [row])
+    stack.orientation = .vertical
+    stack.alignment = .leading
+    stack.spacing = 10
+    stack.edgeInsets = NSEdgeInsets(top: 16, left: 16, bottom: 16, right: 16)
+    stack.widthAnchor.constraint(equalToConstant: 352).isActive = true
+    // The row spans the whole width, its buttons gathered on the right.
+    row.leadingAnchor.constraint(equalTo: stack.leadingAnchor, constant: 16).isActive = true
+    row.trailingAnchor.constraint(equalTo: stack.trailingAnchor, constant: -16).isActive = true
+    return (stack, controls)
+  }
+
+  /// The drawer's content with the quiet update sign above it: one link-coloured line that opens the release
+  /// page. Returns the view and the line's button, for the caller to wire.
+  static func withUpdateLine(_ content: NSView, version: String, target: AnyObject?, action: Selector?)
+    -> (view: NSView, button: NSButton)
+  {
+    let line = NSButton(title: UpdateTexts.updateLine(version), target: target, action: action)
+    line.isBordered = false
+    line.font = .systemFont(ofSize: 12)
+    line.contentTintColor = .linkColor
+    line.attributedTitle = NSAttributedString(
+      string: UpdateTexts.updateLine(version),
+      attributes: [.foregroundColor: NSColor.linkColor, .font: NSFont.systemFont(ofSize: 12)])
+    let stack = NSStackView(views: [line, content])
+    stack.orientation = .vertical
+    stack.alignment = .leading
+    stack.spacing = 8
+    return (stack, line)
+  }
 }

@@ -1,7 +1,7 @@
 // Moonie-AppBar: one icon in the menu bar opens a drawer holding the apps hidden from the
 // menu bar (System Settings > Menu Bar > Allow in the Menu Bar). A click in the drawer runs
 // that app's own menu bar action. Right-click: Manage… (each app in the bar, in the drawer or
-// hidden everywhere, with a link to the macOS setting) and Quit.
+// hidden everywhere, with a link to the macOS setting), the opt-in update check, and Quit.
 //
 //   moonie-appbar           run (Accessibility permission asked on first launch)
 //   moonie-appbar --list    print every managed icon with where it is, then exit
@@ -27,14 +27,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
   private var drawer: NSPanel?
   private var outsideClicks: Any?
   private var manageWindow: NSWindow?
+  private let updates = Updates()
 
   func applicationDidFinishLaunching(_ notification: Notification) {
     _ = Scanner.isTrusted(prompt: true)
-    guard let button = statusItem.button else { return }
-    button.image = NSImage(systemSymbolName: "chevron.down.circle", accessibilityDescription: "Moonie-AppBar")
-    button.target = self
-    button.action = #selector(clicked)
-    button.sendAction(on: [.leftMouseUp, .rightMouseUp])
+    if let button = statusItem.button {
+      button.image = NSImage(systemSymbolName: "chevron.down.circle", accessibilityDescription: "Moonie-AppBar")
+      button.target = self
+      button.action = #selector(clicked)
+      button.sendAction(on: [.leftMouseUp, .rightMouseUp])
+    }
+    // Independent of Accessibility: the system prompt above does not wait, and neither does this question.
+    DispatchQueue.main.async { self.updates.start() }
   }
 
   @objc private func clicked() {
@@ -43,12 +47,39 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
   private func showMenu() {
     let menu = NSMenu()
+    if let update = updates.available {
+      menu.addItem(withTitle: UpdateTexts.updateLine(update.version), action: #selector(openRelease),
+                   keyEquivalent: "").target = self
+      menu.addItem(.separator())
+    }
     menu.addItem(withTitle: "Manage…", action: #selector(openManage), keyEquivalent: "").target = self
+    menu.addItem(.separator())
+    let automatic = menu.addItem(withTitle: UpdateTexts.automaticSwitch, action: #selector(toggleAutomaticCheck),
+                                 keyEquivalent: "")
+    automatic.target = self
+    automatic.state = updates.enabled ? .on : .off
+    menu.addItem(withTitle: UpdateTexts.checkNow, action: #selector(checkNow), keyEquivalent: "").target = self
     menu.addItem(.separator())
     menu.addItem(withTitle: "Quit Moonie-AppBar", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
     statusItem.menu = menu
     statusItem.button?.performClick(nil)
     statusItem.menu = nil
+  }
+
+  // MARK: Updates
+
+  @objc private func openRelease() {
+    closeDrawer()
+    if let update = updates.available { NSWorkspace.shared.open(update.page) }
+  }
+
+  @objc private func toggleAutomaticCheck() {
+    updates.setEnabled(!updates.enabled)
+  }
+
+  @objc private func checkNow() {
+    closeDrawer()
+    updates.checkNow()
   }
 
   // MARK: Drawer
@@ -93,7 +124,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
   }
 
-  private func showDrawer(_ content: NSView) {
+  private func showDrawer(_ shown: NSView) {
+    var content = shown
+    if let update = updates.available {
+      content = Views.withUpdateLine(shown, version: update.version, target: self, action: #selector(openRelease)).view
+    }
     elements = pendingTargets
     pendingTargets.removeAll()
     launches = pendingLaunches
@@ -265,6 +300,115 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
   @objc private func openSettings() {
     NSWorkspace.shared.open(menuBarSettingsURL)
+  }
+}
+
+/// The opt-in update check: the first-run question, the stored answer, the checks (at launch, then at most once
+/// a day, or Check now), the sign of an available update, and the small window that shows a question or a result.
+/// The decisions are in Sources/UpdateCheck.swift.
+final class Updates: NSObject, NSWindowDelegate {
+  private let defaults = UserDefaults.standard
+  private let fetcher: ReleaseFetching = URLSessionReleaseFetcher()
+  private let running = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? ""
+  private var timer: Timer?
+  private var window: NSWindow?
+  /// What the window's buttons do, by tag; nil once answered.
+  private var answers: [() -> Void] = []
+  /// Called when the window is closed without a button (the first-run question counts that as Do not check).
+  private var onClose: (() -> Void)?
+  private(set) var available: AvailableUpdate?
+
+  var asked: Bool { defaults.bool(forKey: UpdateDefaultsKey.asked) }
+  var enabled: Bool { defaults.bool(forKey: UpdateDefaultsKey.enabled) }
+  private var lastCheck: Date? { defaults.object(forKey: UpdateDefaultsKey.lastCheck) as? Date }
+
+  func start() {
+    // Hourly tick; shouldCheck lets at most one automatic check through every 24 hours.
+    timer = Timer.scheduledTimer(withTimeInterval: 60 * 60, repeats: true) { [weak self] _ in self?.automatic(.periodic) }
+    if needsFirstRunQuestion(asked: asked) { askFirstRun() } else { automatic(.launch) }
+  }
+
+  func setEnabled(_ on: Bool) {
+    defaults.set(true, forKey: UpdateDefaultsKey.asked)
+    defaults.set(on, forKey: UpdateDefaultsKey.enabled)
+    if on { automatic(.periodic) }
+  }
+
+  func checkNow() {
+    run(.manual) { [weak self] result in self?.showResult(result) }
+  }
+
+  private func automatic(_ trigger: CheckTrigger) {
+    run(trigger) { _ in }
+  }
+
+  private func run(_ trigger: CheckTrigger, then done: @escaping (UpdateResult) -> Void) {
+    guard shouldCheck(trigger, asked: asked, enabled: enabled, lastCheck: lastCheck, now: Date()) else { return }
+    defaults.set(Date(), forKey: UpdateDefaultsKey.lastCheck)
+    checkForUpdate(fetcher: fetcher, running: running) { [weak self] result in
+      DispatchQueue.main.async {
+        guard let self else { return }
+        self.available = availableUpdate(after: result, previous: self.available)
+        done(result)
+      }
+    }
+  }
+
+  private func askFirstRun() {
+    present(title: UpdateTexts.questionTitle, text: UpdateTexts.questionBody,
+            buttons: [UpdateTexts.checkAutomatically, UpdateTexts.doNotCheck],
+            answers: [{ [weak self] in self?.answerFirstRun(.checkAutomatically) },
+                      { [weak self] in self?.answerFirstRun(.doNotCheck) }],
+            onClose: { [weak self] in self?.answerFirstRun(.closed) })
+  }
+
+  private func answerFirstRun(_ answer: FirstRunAnswer) {
+    defaults.set(true, forKey: UpdateDefaultsKey.asked)
+    defaults.set(firstRunEnables(answer), forKey: UpdateDefaultsKey.enabled)
+    automatic(.launch)
+  }
+
+  private func showResult(_ result: UpdateResult) {
+    if case let .available(_, page) = result {
+      present(title: UpdateTexts.manualResult(result), text: nil, buttons: [UpdateTexts.showRelease, UpdateTexts.ok],
+              answers: [{ NSWorkspace.shared.open(page) }, {}], onClose: nil)
+    } else {
+      present(title: UpdateTexts.manualResult(result), text: nil, buttons: [UpdateTexts.ok], answers: [{}], onClose: nil)
+    }
+  }
+
+  private func present(title: String, text: String?, buttons: [String], answers: [() -> Void], onClose: (() -> Void)?) {
+    let (view, _) = Views.dialog(title: title, text: text, buttons: buttons, target: self, action: #selector(answered(_:)))
+    window?.delegate = nil
+    window?.close()
+    let window = NSWindow(contentRect: .zero, styleMask: [.titled, .closable], backing: .buffered, defer: false)
+    window.title = "Moonie-AppBar"
+    window.isReleasedWhenClosed = false
+    window.contentView = view
+    window.setContentSize(view.fittingSize)
+    window.center()
+    window.delegate = self
+    self.window = window
+    self.answers = answers
+    self.onClose = onClose
+    NSApp.activate(ignoringOtherApps: true)
+    window.makeKeyAndOrderFront(nil)
+  }
+
+  @objc private func answered(_ sender: NSButton) {
+    let answer = answers.indices.contains(sender.tag) ? answers[sender.tag] : nil
+    answers = []
+    onClose = nil
+    window?.close()
+    answer?()
+  }
+
+  func windowWillClose(_ notification: Notification) {
+    let closed = onClose
+    onClose = nil
+    answers = []
+    window = nil
+    closed?()
   }
 }
 
