@@ -323,8 +323,8 @@ final class Updates: NSObject, NSWindowDelegate, UpdateWindowShowing {
   var enabled: Bool { controller.enabled }
 
   func start() {
-    // Hourly tick; the schedule lets at most one automatic check through every 24 hours.
-    timer = Timer.scheduledTimer(withTimeInterval: 60 * 60, repeats: true) { [weak self] _ in self?.controller.tick() }
+    // Hourly tick; the schedule lets at most one answered automatic check through every 24 hours.
+    timer = scheduleHourlyTick { [weak self] in self?.controller.tick() }
     controller.start()
   }
 

@@ -137,6 +137,13 @@ func updateControllerTests() {
     check(fetcher.requests.count == 2, "the next automatic check comes 24 hours after the answer")
   }
 
+  // The hourly tick: 5 minutes of tolerance, and it fires while a menu is open (common run loop modes).
+  let timer = scheduleHourlyTick {}
+  check(timer.timeInterval == 60 * 60 && timer.tolerance == 5 * 60, "the tick runs hourly with 5 minutes of tolerance")
+  check(CFRunLoopContainsTimer(CFRunLoopGetMain(), timer, .commonModes),
+        "the tick is in the common run loop modes, so it fires while a menu is open")
+  timer.invalidate()
+
   withController(asked: false) { controller, defaults, fetcher, _ in
     controller.setEnabled(true)
     check(defaults.bool(forKey: UpdateDefaultsKey.asked) && defaults.bool(forKey: UpdateDefaultsKey.enabled),

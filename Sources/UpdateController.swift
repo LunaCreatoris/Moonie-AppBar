@@ -11,6 +11,15 @@ protocol UpdateWindowShowing: AnyObject {
   func bringToFront()
 }
 
+/// Starts the hourly tick on the main run loop. The tolerance lets the system group its wake-ups; the common modes
+/// let it fire while a menu or a window is being tracked, which the default mode alone would hold back.
+func scheduleHourlyTick(_ tick: @escaping () -> Void) -> Timer {
+  let timer = Timer(timeInterval: hourlyTickInterval, repeats: true) { _ in tick() }
+  timer.tolerance = hourlyTickTolerance
+  RunLoop.main.add(timer, forMode: .common)
+  return timer
+}
+
 final class UpdateController {
   private let defaults: UserDefaults
   private let fetcher: ReleaseFetching
