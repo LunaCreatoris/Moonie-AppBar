@@ -144,6 +144,7 @@ check(menuBarSettingsURL.scheme == "x-apple.systempreferences", "the settings li
 
 // The update check (tests/UpdateCheckTests.swift).
 updateCheckTests()
+updateControllerTests()
 
 print(failures == 0 ? "all checks passed" : "\(failures) check(s) failed")
 exit(failures == 0 ? 0 : 1)

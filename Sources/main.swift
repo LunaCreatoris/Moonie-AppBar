@@ -303,95 +303,59 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
   }
 }
 
-/// The opt-in update check: the first-run question, the stored answer, the checks (at launch, then at most once
-/// a day, or Check now), the sign of an available update, and the small window that shows a question or a result.
-/// The decisions are in Sources/UpdateCheck.swift.
-final class Updates: NSObject, NSWindowDelegate {
-  private let defaults = UserDefaults.standard
-  private let fetcher: ReleaseFetching = URLSessionReleaseFetcher()
-  private let running = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? ""
+/// The opt-in update check's AppKit side: the hourly timer and the small window that shows the first-run question
+/// or a Check now result. What they do is UpdateController's (Sources/UpdateController.swift).
+final class Updates: NSObject, NSWindowDelegate, UpdateWindowShowing {
+  private let controller = UpdateController(
+    defaults: .standard, fetcher: URLSessionReleaseFetcher(),
+    running: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "")
   private var timer: Timer?
   private var window: NSWindow?
-  /// What the window shows; nil once it is closed.
-  private var shown: UpdateWindowContent?
-  /// What the window's buttons do, by tag; nil once answered.
+  /// What the window's buttons do, by tag.
   private var answers: [() -> Void] = []
-  /// Called when the window is closed without a button (the first-run question counts that as Do not check).
-  private var onClose: (() -> Void)?
-  private(set) var available: AvailableUpdate?
 
-  var asked: Bool { defaults.bool(forKey: UpdateDefaultsKey.asked) }
-  var enabled: Bool { defaults.bool(forKey: UpdateDefaultsKey.enabled) }
-  private var lastCheck: Date? { defaults.object(forKey: UpdateDefaultsKey.lastCheck) as? Date }
+  override init() {
+    super.init()
+    controller.window = self
+  }
+
+  var available: AvailableUpdate? { controller.available }
+  var enabled: Bool { controller.enabled }
 
   func start() {
-    // Hourly tick; shouldCheck lets at most one automatic check through every 24 hours.
-    timer = Timer.scheduledTimer(withTimeInterval: 60 * 60, repeats: true) { [weak self] _ in self?.automatic(.periodic) }
-    if needsFirstRunQuestion(asked: asked) { askFirstRun() } else { automatic(.launch) }
+    // Hourly tick; the schedule lets at most one automatic check through every 24 hours.
+    timer = Timer.scheduledTimer(withTimeInterval: 60 * 60, repeats: true) { [weak self] _ in self?.controller.tick() }
+    controller.start()
   }
 
-  func setEnabled(_ on: Bool) {
-    if bringQuestionToFront() { return }
-    defaults.set(true, forKey: UpdateDefaultsKey.asked)
-    defaults.set(on, forKey: UpdateDefaultsKey.enabled)
-    if on { automatic(.periodic) }
-  }
+  func setEnabled(_ on: Bool) { controller.setEnabled(on) }
 
-  func checkNow() {
-    if bringQuestionToFront() { return }
-    run(.manual) { [weak self] result in self?.showResult(result) }
-  }
+  func checkNow() { controller.checkNow() }
 
-  /// While the first-run question is open, brings it to front and says so: the menu waits for its answer.
-  private func bringQuestionToFront() -> Bool {
-    guard questionBlocksMenu(shown: shown), let window else { return false }
+  func bringToFront() {
+    guard let window else { return }
     NSApp.activate(ignoringOtherApps: true)
     window.makeKeyAndOrderFront(nil)
-    return true
   }
 
-  private func automatic(_ trigger: CheckTrigger) {
-    run(trigger) { _ in }
-  }
-
-  private func run(_ trigger: CheckTrigger, then done: @escaping (UpdateResult) -> Void) {
-    guard shouldCheck(trigger, asked: asked, enabled: enabled, lastCheck: lastCheck, now: Date()) else { return }
-    defaults.set(Date(), forKey: UpdateDefaultsKey.lastCheck)
-    checkForUpdate(fetcher: fetcher, running: running) { [weak self] result in
-      DispatchQueue.main.async {
-        guard let self else { return }
-        self.available = availableUpdate(after: result, previous: self.available)
-        done(result)
-      }
+  func show(_ content: UpdateWindowContent, result: UpdateResult?) {
+    switch (content, result) {
+    case (.firstRunQuestion, _):
+      present(title: UpdateTexts.questionTitle, text: UpdateTexts.questionBody,
+              buttons: [UpdateTexts.checkAutomatically, UpdateTexts.doNotCheck],
+              answers: [{ [weak self] in self?.controller.answerFirstRun(.checkAutomatically) },
+                        { [weak self] in self?.controller.answerFirstRun(.doNotCheck) }])
+    case let (.result, .available(version, page)?):
+      present(title: UpdateTexts.manualResult(.available(version: version, page: page)), text: nil,
+              buttons: [UpdateTexts.showRelease, UpdateTexts.ok], answers: [{ NSWorkspace.shared.open(page) }, {}])
+    case let (.result, result?):
+      present(title: UpdateTexts.manualResult(result), text: nil, buttons: [UpdateTexts.ok], answers: [{}])
+    case (.result, nil):
+      break
     }
   }
 
-  private func askFirstRun() {
-    present(.firstRunQuestion, title: UpdateTexts.questionTitle, text: UpdateTexts.questionBody,
-            buttons: [UpdateTexts.checkAutomatically, UpdateTexts.doNotCheck],
-            answers: [{ [weak self] in self?.answerFirstRun(.checkAutomatically) },
-                      { [weak self] in self?.answerFirstRun(.doNotCheck) }],
-            onClose: { [weak self] in self?.answerFirstRun(.closed) })
-  }
-
-  private func answerFirstRun(_ answer: FirstRunAnswer) {
-    defaults.set(true, forKey: UpdateDefaultsKey.asked)
-    defaults.set(firstRunEnables(answer), forKey: UpdateDefaultsKey.enabled)
-    automatic(.launch)
-  }
-
-  private func showResult(_ result: UpdateResult) {
-    if case let .available(_, page) = result {
-      present(.result, title: UpdateTexts.manualResult(result), text: nil, buttons: [UpdateTexts.showRelease, UpdateTexts.ok],
-              answers: [{ NSWorkspace.shared.open(page) }, {}], onClose: nil)
-    } else {
-      present(.result, title: UpdateTexts.manualResult(result), text: nil, buttons: [UpdateTexts.ok], answers: [{}],
-              onClose: nil)
-    }
-  }
-
-  private func present(_ content: UpdateWindowContent, title: String, text: String?, buttons: [String],
-                       answers: [() -> Void], onClose: (() -> Void)?) {
+  private func present(title: String, text: String?, buttons: [String], answers: [() -> Void]) {
     let (view, _) = Views.dialog(title: title, text: text, buttons: buttons, target: self, action: #selector(answered(_:)))
     window?.delegate = nil
     window?.close()
@@ -403,29 +367,23 @@ final class Updates: NSObject, NSWindowDelegate {
     window.center()
     window.delegate = self
     self.window = window
-    self.shown = content
     self.answers = answers
-    self.onClose = onClose
     NSApp.activate(ignoringOtherApps: true)
     window.makeKeyAndOrderFront(nil)
   }
 
+  /// A button: its answer first (the controller then knows the question is answered), then the window closes.
   @objc private func answered(_ sender: NSButton) {
     let answer = answers.indices.contains(sender.tag) ? answers[sender.tag] : nil
     answers = []
-    onClose = nil
-    shown = nil
-    window?.close()
     answer?()
+    window?.close()
   }
 
   func windowWillClose(_ notification: Notification) {
-    let closed = onClose
-    onClose = nil
     answers = []
     window = nil
-    shown = nil
-    closed?()
+    controller.windowClosed()
   }
 }
 
