@@ -4,6 +4,14 @@ description: What changed in AppBar, version by version, newest first, and what 
 order: 1
 ---
 
+## Unreleased {#unreleased}
+
+### New {#unreleased-new}
+
+- AppBar can tell you when a new version is published. At its first start it asks whether it may check; if you
+  agree, it asks GitHub once a day, sends only its version number and never downloads anything. The right-click menu
+  turns the check on or off and checks at once with **Check for updates now**.
+
 ## 0.5.1 - 2026-12-11 {#v0-5-1}
 
 ### New {#v0-5-1-new}

@@ -15,6 +15,7 @@ A step-by-step guide is in [English](wiki/guide/en/index.md) and in [French](wik
 - **Manage…** (right-click the icon): every app with a menu bar icon, each **In the bar**, **In the drawer** or
   **Hidden**. Drawer or hidden is AppBar's own choice, saved at once; in or out of the bar stays macOS's switch, which
   AppBar opens (System Settings > Menu Bar) and names, but never flips itself.
+- **Tells you about new versions**, only if you agree at its first start (see Requirements).
 - **Remembers** the apps it has seen: a closed app stays in the drawer, dimmed, and a click opens it. An app that
   answers no Accessibility request is added by hand (**Add an app…** in Manage).
 - `Moonie-AppBar --list` (or `just list`) prints every managed icon and where it is.
@@ -27,7 +28,13 @@ A step-by-step guide is in [English](wiki/guide/en/index.md) and in [French](wik
 - **The Accessibility permission** (System Settings > Privacy & Security > Accessibility). AppBar asks for it at its
   first start (`AXIsProcessTrustedWithOptions`). It is what lets it read the other apps' menu bar icons
   (`AXExtrasMenuBar`, their position and name) and click one for you (`AXPress`, the same as a mouse click). Without
-  it, the drawer only says where to allow it. It reads nothing else, records nothing and sends nothing anywhere.
+  it, the drawer only says where to allow it. It reads nothing else and records nothing.
+- **Network: only if you agree.** At its first start AppBar asks whether it may check for updates. If you agree, it
+  asks GitHub (`api.github.com`) at each start and then once a day for the latest release of Moonie-AppBar, sending
+  only its name and version (`User-Agent: Moonie-AppBar/<version>`): no account, cookie or identifier. It never
+  downloads or installs anything; a newer version shows as **Version X.Y.Z is available** in the drawer and the
+  right-click menu, which opens the release page. If you decline, it sends nothing anywhere. The right-click menu
+  turns it on or off (**Check for updates automatically**) and checks at once (**Check for updates now**).
 - To build it: the Xcode Command Line Tools (`swiftc`, `codesign`) and [just](https://github.com/casey/just).
 
 ## Install
@@ -93,7 +100,8 @@ GitHub release (`.github/workflows/release.yml`).
 
 1. Quit it (right-click its icon, **Quit**), and remove it from **Login Items** if you added it.
 2. Remove it from **System Settings > Privacy & Security > Accessibility** (the minus button).
-3. Delete `/Applications/Moonie-AppBar.app`, and its settings: `defaults delete io.lunacreatoris.moonie-appbar`.
+3. Delete `/Applications/Moonie-AppBar.app`, and its settings (the update choice included):
+   `defaults delete io.lunacreatoris.moonie-appbar`.
 
 The apps you hid stay hidden by macOS: switch them back on in **System Settings > Menu Bar**.
 

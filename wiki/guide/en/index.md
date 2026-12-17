@@ -41,6 +41,18 @@ Between the drawer and hidden, the change is AppBar's own and takes effect at on
 switch: AppBar opens **System Settings > Menu Bar** and says which app to switch on or off there; then press
 **Refresh**. `just list` prints the same list in a terminal.
 
+## Updates {#updates}
+
+At its first start, AppBar asks whether it may check for updates. With **Check automatically**, it asks GitHub at
+each start, then once a day, whether a newer version is published. It sends only its version number, and it never
+downloads or installs anything. With **Do not check**, or if the question is closed, it contacts nothing.
+
+When a newer version is published, **Version X.Y.Z is available** shows at the top of the drawer and of the
+right-click menu: a click opens its release page. To update, follow the steps of the release.
+
+The right-click menu holds the choice: **Check for updates automatically** turns the check on or off, and
+**Check for updates now** checks at once and says the result.
+
 ## Good to know {#good-to-know}
 
 - AppBar remembers the apps it has seen. A closed app that was hidden from the bar stays in the drawer, dimmed: a

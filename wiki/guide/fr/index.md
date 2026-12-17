@@ -44,6 +44,19 @@ Entre le tiroir et masqué, le changement appartient à AppBar et s'applique tou
 l'interrupteur de macOS : AppBar ouvre **Réglages Système > Barre des menus** et indique quelle app y activer ou
 désactiver, puis tu appuies sur **Refresh**. `just list` affiche la même liste dans un terminal.
 
+## Mises à jour {#updates}
+
+À son premier lancement, AppBar demande s'il peut vérifier les mises à jour. Avec **Check automatically**, il demande
+à GitHub, à chaque lancement puis une fois par jour, si une version plus récente est publiée. Il n'envoie que son
+numéro de version, et ne télécharge ni n'installe jamais rien. Avec **Do not check**, ou si la question est fermée,
+il ne contacte rien.
+
+Quand une version plus récente est publiée, **Version X.Y.Z is available** s'affiche en haut du tiroir et du menu du
+clic droit : un clic ouvre la page de cette version. Pour mettre à jour, suis les étapes de la version.
+
+Le menu du clic droit garde le choix : **Check for updates automatically** active ou coupe la vérification, et
+**Check for updates now** vérifie tout de suite et donne le résultat.
+
 ## Bon à savoir {#good-to-know}
 
 - AppBar retient les apps qu'il a déjà vues. Une app fermée qui était masquée de la barre reste dans le tiroir,

@@ -4,6 +4,15 @@ description: Ce qui a changé dans AppBar, version par version, de la plus réce
 order: 1
 ---
 
+## Pas encore publié {#unreleased}
+
+### Nouveautés {#unreleased-new}
+
+- AppBar peut te prévenir quand une nouvelle version est publiée. À son premier lancement, il demande s'il peut
+  vérifier ; si tu acceptes, il interroge GitHub une fois par jour, n'envoie que son numéro de version et ne
+  télécharge jamais rien. Le menu du clic droit active ou coupe la vérification, et vérifie tout de suite avec
+  **Check for updates now**.
+
 ## 0.5.1 - 2026-12-11 {#v0-5-1}
 
 ### Nouveautés {#v0-5-1-new}
