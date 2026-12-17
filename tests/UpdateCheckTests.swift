@@ -24,14 +24,30 @@ final class StubProtocol: URLProtocol {
   /// The body chunks sent one after another, and the Content-Length header announced (nil: none).
   nonisolated(unsafe) static var chunks: [Data] = []
   nonisolated(unsafe) static var announcedLength: Int?
+  /// The status of the answer (a 3xx is sent as a plain answer, with a Location header).
+  nonisolated(unsafe) static var status = 200
+  /// When set, the first request is redirected there through the client, so the session's redirect delegate runs.
+  nonisolated(unsafe) static var redirectTo: URL?
+  /// Every request the stub was asked to load, in order.
+  nonisolated(unsafe) static var requests: [URLRequest] = []
 
   override class func canInit(with request: URLRequest) -> Bool { true }
   override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
 
   override func startLoading() {
+    StubProtocol.requests.append(request)
+    if let target = StubProtocol.redirectTo, request.url != target {
+      let moved = HTTPURLResponse(url: request.url!, statusCode: 302, httpVersion: "HTTP/1.1",
+                                  headerFields: ["Location": target.absoluteString])!
+      client?.urlProtocol(self, wasRedirectedTo: URLRequest(url: target), redirectResponse: moved)
+      client?.urlProtocolDidFinishLoading(self)
+      return
+    }
     var headers = ["Content-Type": "application/json"]
     if let length = StubProtocol.announcedLength { headers["Content-Length"] = String(length) }
-    let response = HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: "HTTP/1.1", headerFields: headers)!
+    if (300..<400).contains(StubProtocol.status) { headers["Location"] = "https://evil.example/x" }
+    let response = HTTPURLResponse(url: request.url!, statusCode: StubProtocol.status, httpVersion: "HTTP/1.1",
+                                   headerFields: headers)!
     client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
     for chunk in StubProtocol.chunks { client?.urlProtocol(self, didLoad: chunk) }
     client?.urlProtocolDidFinishLoading(self)
@@ -41,9 +57,13 @@ final class StubProtocol: URLProtocol {
 }
 
 /// Runs the real URLSession fetcher against the stub and waits for its outcome.
-func fetchedThroughSession(chunks: [Data], announcedLength: Int? = nil) -> FetchOutcome? {
+func fetchedThroughSession(chunks: [Data], announcedLength: Int? = nil, status: Int = 200,
+                           redirectTo: URL? = nil) -> FetchOutcome? {
   StubProtocol.chunks = chunks
   StubProtocol.announcedLength = announcedLength
+  StubProtocol.status = status
+  StubProtocol.redirectTo = redirectTo
+  StubProtocol.requests = []
   let configuration = releaseSessionConfiguration()
   configuration.protocolClasses = [StubProtocol.self]
   let done = DispatchSemaphore(value: 0)
@@ -116,14 +136,17 @@ func updateCheckTests() {
     check(releasePage(bad) == latest, "an unexpected html_url falls back to the latest page: \(String(describing: bad))")
   }
 
-  // The request: GitHub's latest release, two headers, nothing else.
+  // The request: GitHub's latest release, three headers, nothing else.
   let request = releaseRequest(running: "0.5.1")
   check(request.url == URL(string: "https://api.github.com/repos/LunaCreatoris/Moonie-AppBar/releases/latest"),
         "the request asks GitHub for the latest release of Moonie-AppBar")
   check(request.httpMethod == "GET", "the request is a GET")
   check(request.value(forHTTPHeaderField: "Accept") == "application/vnd.github+json", "the request asks for GitHub JSON")
   check(request.value(forHTTPHeaderField: "User-Agent") == "Moonie-AppBar/0.5.1", "the request names only the app and its version")
-  check(request.allHTTPHeaderFields?.count == 2, "the request carries no other header")
+  check(request.value(forHTTPHeaderField: "Accept-Language") == "en",
+        "the request asks in English, so the user's locale is never sent")
+  check(Set(request.allHTTPHeaderFields?.keys.map { $0.lowercased() } ?? [])
+        == ["accept", "user-agent", "accept-language"], "the request carries exactly Accept, User-Agent and Accept-Language")
   check(request.httpShouldHandleCookies == false, "the request sends no cookie")
   check(request.timeoutInterval == 10, "the request gives up after 10 s")
   check(request.httpBody == nil, "the request sends no body")
@@ -219,6 +242,24 @@ func updateCheckTests() {
         "an answer that grows past 1 MiB while it streams is cancelled: failure")
   check(isFailure(fetchedThroughSession(chunks: [release("v0.6.0")], announcedLength: 2 * mebibyte)),
         "an answer announcing more than 1 MiB is refused before its body: failure")
+
+  // On the wire: the session sends the request's own headers, Accept-Language: en included (CFNetwork would else
+  // add the user's locale).
+  _ = fetchedThroughSession(chunks: [release("v0.6.0")])
+  let sent = StubProtocol.requests.first?.allHTTPHeaderFields ?? [:]
+  check(StubProtocol.requests.count == 1 && sent["Accept-Language"] == "en"
+        && sent["Accept"] == "application/vnd.github+json" && sent["User-Agent"] == "Moonie-AppBar/0.5.1",
+        "the session sends Accept, User-Agent and Accept-Language: en")
+
+  // No redirect is followed: a 3xx is a failure, and the other address is never asked.
+  let elsewhere = URL(string: "https://evil.example/LunaCreatoris/Moonie-AppBar/releases/latest")!
+  let redirected = fetchedThroughSession(chunks: [release("v9.0.0")], redirectTo: elsewhere)
+  check(isFailure(redirected), "a redirect to another address is not followed: failure")
+  check(!StubProtocol.requests.contains { $0.url == elsewhere }, "the redirect's address is never asked")
+  for status in [301, 302, 303, 307, 308] {
+    check(isFailure(fetchedThroughSession(chunks: [release("v9.0.0")], status: status)),
+          "a \(status) answer is a failure")
+  }
 
   // What the user sees.
   check(UpdateTexts.updateLine("0.6.0") == "Version 0.6.0 is available", "the quiet sign names the version")

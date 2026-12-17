@@ -63,7 +63,8 @@ func releasePage(_ htmlURL: String?) -> URL {
   return url
 }
 
-/// The one request a check sends: GitHub's latest release, with the app's name and version as its only detail.
+/// The one request a check sends: GitHub's latest release, with the app's name and version as its only detail. The
+/// language is fixed to English, as CFNetwork would otherwise add the user's locale.
 func releaseRequest(running: String) -> URLRequest {
   var request = URLRequest(url: latestReleaseAPI, cachePolicy: .reloadIgnoringLocalAndRemoteCacheData,
                            timeoutInterval: requestTimeout)
@@ -71,6 +72,7 @@ func releaseRequest(running: String) -> URLRequest {
   request.httpShouldHandleCookies = false
   request.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
   request.setValue("Moonie-AppBar/\(running)", forHTTPHeaderField: "User-Agent")
+  request.setValue("en", forHTTPHeaderField: "Accept-Language")
   return request
 }
 
@@ -103,7 +105,8 @@ protocol ReleaseFetching {
 let maximumResponseBytes = 1 << 20
 
 /// The real HTTP layer, over an ephemeral URLSession. Its completion runs on a background queue. An answer that
-/// announces more than maximumResponseBytes, or grows past it while it streams, is cancelled and is a failure.
+/// announces more than maximumResponseBytes, or grows past it while it streams, is cancelled and is a failure. No
+/// redirect is followed: a 3xx answer is a failure.
 struct URLSessionReleaseFetcher: ReleaseFetching {
   var configuration: URLSessionConfiguration = releaseSessionConfiguration()
 
@@ -144,8 +147,16 @@ private final class CappedBodyCollector: NSObject, URLSessionDataDelegate {
     body.append(data)
   }
 
+  func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
+                  newRequest request: URLRequest, completionHandler: @escaping (URLRequest?) -> Void) {
+    // Never follow: the answer must come from the address asked, so the redirect itself ends the task.
+    completionHandler(nil)
+  }
+
   func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
-    guard !tooLarge, error == nil, let http = task.response as? HTTPURLResponse else { return completion(.failure) }
+    guard !tooLarge, error == nil, let http = task.response as? HTTPURLResponse,
+      !(300..<400).contains(http.statusCode)
+    else { return completion(.failure) }
     completion(.response(status: http.statusCode, body: body))
   }
 }
