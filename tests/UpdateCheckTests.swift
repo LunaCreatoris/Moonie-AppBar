@@ -114,6 +114,12 @@ func updateCheckTests() {
   check(releasePage("https://github.com/LunaCreatoris/Moonie-AppBar/releases/tag/v0.6.0")
         == URL(string: "https://github.com/LunaCreatoris/Moonie-AppBar/releases/tag/v0.6.0"),
         "the release's own page is used when it is one of this repository's releases")
+  check(releasePage("https://github.com/LunaCreatoris/Moonie-AppBar/releases/tag/1.2.3")
+        == URL(string: "https://github.com/LunaCreatoris/Moonie-AppBar/releases/tag/1.2.3"),
+        "a release tag without v is accepted")
+  check(releasePage("https://github.com/LunaCreatoris/Moonie-AppBar/releases/tag/v123456789.0.1")
+        == URL(string: "https://github.com/LunaCreatoris/Moonie-AppBar/releases/tag/v123456789.0.1"),
+        "a part of nine digits is accepted")
   for bad in [nil, "", "http://github.com/LunaCreatoris/Moonie-AppBar/releases/tag/v1.0.0",
               "https://evil.example/LunaCreatoris/Moonie-AppBar/releases/tag/v1.0.0",
               "https://github.com/LunaCreatoris/Other/releases/tag/v1.0.0",
@@ -132,7 +138,38 @@ func updateCheckTests() {
               "https://github.com/LunaCreatoris/Moonie-AppBar/releases/tag/v1.0.0#https://evil.example",
               "https://api.github.com/LunaCreatoris/Moonie-AppBar/releases/tag/v1.0.0",
               "https://gist.github.com/LunaCreatoris/Moonie-AppBar/releases/tag/v1.0.0",
-              "https://github.com:8443/LunaCreatoris/Moonie-AppBar/releases/tag/v1.0.0"] as [String?] {
+              "https://github.com:8443/LunaCreatoris/Moonie-AppBar/releases/tag/v1.0.0",
+              // Only the exact tag page of a v?D.D.D tag is kept: every other path under releases/ falls back.
+              "https://github.com/LunaCreatoris/Moonie-AppBar/releases/tag/%2e%2e",
+              "https://github.com/LunaCreatoris/Moonie-AppBar/releases/tag/v1.0.0%2F..%2F..%2Fx",
+              "https://github.com/LunaCreatoris/Moonie-AppBar/releases/tag/v1.0%2E0",
+              "https://github.com/LunaCreatoris/Moonie-AppBar/releases/tag/v1.0.0?",
+              "https://github.com/LunaCreatoris/Moonie-AppBar/releases/tag/v1.0.0#",
+              "https://github.com/LunaCreatoris/Moonie-AppBar/releases//tag/v1.0.0",
+              "https://github.com/LunaCreatoris/Moonie-AppBar/releases/tag//v1.0.0",
+              "https://github.com/LunaCreatoris/Moonie-AppBar/releases/tag/v1.0.0;x",
+              "https://github.com/LunaCreatoris/Moonie-AppBar/releases/tag/v1.0.0@evil.example",
+              "https://github.com/LunaCreatoris/Moonie-AppBar/releases/./tag/v1.0.0",
+              "https://github.com/LunaCreatoris/Moonie-AppBar/releases/tag/./v1.0.0",
+              "https://github.com/LunaCreatoris/Moonie-AppBar/releases/tag/../tag/v1.0.0",
+              "https://github.com/LunaCreatoris/Moonie-AppBar/releases/download/v1.0.0/Moonie-AppBar.zip",
+              "https://github.com/LunaCreatoris/Moonie-AppBar/releases/latest",
+              "https://github.com/LunaCreatoris/Moonie-AppBar/releases/tag/",
+              "https://github.com/LunaCreatoris/Moonie-AppBar/releases/tag/V1.0.0",
+              "https://github.com/LunaCreatoris/Moonie-AppBar/releases/tag/vv1.0.0",
+              "https://github.com/LunaCreatoris/Moonie-AppBar/releases/tag/v1.0",
+              "https://github.com/LunaCreatoris/Moonie-AppBar/releases/tag/v1.0.0.0",
+              "https://github.com/LunaCreatoris/Moonie-AppBar/releases/tag/v1.0.0-beta",
+              "https://github.com/LunaCreatoris/Moonie-AppBar/releases/tag/v1..0",
+              "https://github.com/LunaCreatoris/Moonie-AppBar/releases/tag/v1234567890.0.0",
+              "https://github.com/LunaCreatoris/Moonie-AppBar/releases/tag/v\u{0661}.\u{0662}.\u{0663}",
+              "https://github.com/LunaCreatoris/Moonie-AppBar/releases/tag/v\u{FF11}.0.0",
+              "https://github.com/LunaCreatoris/Moonie-AppBar/releases/tag/v1.0.0/",
+              "https://github.com/LunaCreatoris/Moonie-AppBar/releases/tag/v1.0.0 ",
+              "https://github.com/LunaCreatoris/Moonie-AppBar/releases/tag/v1.0.0\n",
+              "https://github.com/LunaCreatoris/moonie-appbar/releases/tag/v1.0.0",
+              "https://www.github.com/LunaCreatoris/Moonie-AppBar/releases/tag/v1.0.0",
+              "http://github.com/LunaCreatoris/Moonie-AppBar/releases/tag/1.2.3"] as [String?] {
     check(releasePage(bad) == latest, "an unexpected html_url falls back to the latest page: \(String(describing: bad))")
   }
 

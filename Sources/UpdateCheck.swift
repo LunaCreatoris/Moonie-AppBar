@@ -7,7 +7,7 @@ import Foundation
 let releaseRepository = "LunaCreatoris/Moonie-AppBar"
 /// The page opened when a release's own page cannot be trusted.
 let releasesLatestPage = URL(string: "https://github.com/\(releaseRepository)/releases/latest")!
-private let releasesPagePrefix = "https://github.com/\(releaseRepository)/releases/"
+private let releaseTagPagePrefix = "https://github.com/\(releaseRepository)/releases/tag/"
 private let latestReleaseAPI = URL(string: "https://api.github.com/repos/\(releaseRepository)/releases/latest")!
 private let requestTimeout: TimeInterval = 10
 /// At most one answered automatic check (an update, the latest version or a 404) per this interval.
@@ -52,13 +52,15 @@ struct ReleaseVersion: Comparable, CustomStringConvertible {
   }
 }
 
-/// The release page to open: the release's own `html_url` when it is one of this repository's releases on
-/// github.com over https (plain path characters only, no `..`), else the latest release page.
+/// The release page to open: the release's own `html_url` only when it is exactly this repository's tag page,
+/// `https://github.com/LunaCreatoris/Moonie-AppBar/releases/tag/<tag>`, with `<tag>` a `v?D.D.D` version (lowercase
+/// `v`, 1 to 9 ASCII digits per part, as ReleaseVersion parses it); anything else gives the latest release page. An
+/// exact match leaves no room for encoded characters, queries, fragments, dot segments or other release paths.
 func releasePage(_ htmlURL: String?) -> URL {
-  let allowed = Set("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-._~/")
-  guard let htmlURL, htmlURL.hasPrefix(releasesPagePrefix), htmlURL.count > releasesPagePrefix.count,
-    htmlURL.dropFirst(releasesPagePrefix.count).allSatisfy({ allowed.contains($0) }), !htmlURL.contains(".."),
-    let url = URL(string: htmlURL), url.scheme == "https", url.host == "github.com"
+  // Compared byte for byte, not by Swift's canonical equivalence.
+  guard let htmlURL, htmlURL.utf8.starts(with: releaseTagPagePrefix.utf8),
+    let tag = String(htmlURL.utf8.dropFirst(releaseTagPagePrefix.utf8.count)), ReleaseVersion(tag) != nil,
+    let url = URL(string: htmlURL)
   else { return releasesLatestPage }
   return url
 }
