@@ -163,6 +163,15 @@ enum FirstRunAnswer {
 /// Only an explicit yes turns the check on; closing the question counts as no.
 func firstRunEnables(_ answer: FirstRunAnswer) -> Bool { answer == .checkAutomatically }
 
+/// What AppBar's small update window shows.
+enum UpdateWindowContent {
+  case firstRunQuestion, result
+}
+
+/// Whether the menu's Check now and switch only bring the open window to front. The first-run question is never
+/// replaced: it is answered, or closed (Do not check), before anything else, so it is never asked again for nothing.
+func questionBlocksMenu(shown: UpdateWindowContent?) -> Bool { shown == .firstRunQuestion }
+
 /// The keys of the user defaults (shared contract), plus the time of the last check.
 enum UpdateDefaultsKey {
   static let asked = "updateCheckAsked"

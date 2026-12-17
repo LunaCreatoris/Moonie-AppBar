@@ -95,6 +95,10 @@ func updateCheckTests() {
   check(firstRunEnables(.checkAutomatically), "Check automatically turns the check on")
   check(!firstRunEnables(.doNotCheck), "Do not check leaves it off")
   check(!firstRunEnables(.closed), "closing the question counts as Do not check")
+  check(questionBlocksMenu(shown: .firstRunQuestion),
+        "while the first-run question is on screen, Check now and the switch bring it to front instead of replacing it")
+  check(!questionBlocksMenu(shown: .result), "a Check now result may be replaced by a new check")
+  check(!questionBlocksMenu(shown: nil), "with no window open, the menu acts at once")
   check(UpdateDefaultsKey.asked == "updateCheckAsked" && UpdateDefaultsKey.enabled == "updateCheckEnabled",
         "the answer is stored under the keys of the shared contract")
 

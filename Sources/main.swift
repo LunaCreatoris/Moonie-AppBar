@@ -312,6 +312,8 @@ final class Updates: NSObject, NSWindowDelegate {
   private let running = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? ""
   private var timer: Timer?
   private var window: NSWindow?
+  /// What the window shows; nil once it is closed.
+  private var shown: UpdateWindowContent?
   /// What the window's buttons do, by tag; nil once answered.
   private var answers: [() -> Void] = []
   /// Called when the window is closed without a button (the first-run question counts that as Do not check).
@@ -329,13 +331,23 @@ final class Updates: NSObject, NSWindowDelegate {
   }
 
   func setEnabled(_ on: Bool) {
+    if bringQuestionToFront() { return }
     defaults.set(true, forKey: UpdateDefaultsKey.asked)
     defaults.set(on, forKey: UpdateDefaultsKey.enabled)
     if on { automatic(.periodic) }
   }
 
   func checkNow() {
+    if bringQuestionToFront() { return }
     run(.manual) { [weak self] result in self?.showResult(result) }
+  }
+
+  /// While the first-run question is open, brings it to front and says so: the menu waits for its answer.
+  private func bringQuestionToFront() -> Bool {
+    guard questionBlocksMenu(shown: shown), let window else { return false }
+    NSApp.activate(ignoringOtherApps: true)
+    window.makeKeyAndOrderFront(nil)
+    return true
   }
 
   private func automatic(_ trigger: CheckTrigger) {
@@ -355,7 +367,7 @@ final class Updates: NSObject, NSWindowDelegate {
   }
 
   private func askFirstRun() {
-    present(title: UpdateTexts.questionTitle, text: UpdateTexts.questionBody,
+    present(.firstRunQuestion, title: UpdateTexts.questionTitle, text: UpdateTexts.questionBody,
             buttons: [UpdateTexts.checkAutomatically, UpdateTexts.doNotCheck],
             answers: [{ [weak self] in self?.answerFirstRun(.checkAutomatically) },
                       { [weak self] in self?.answerFirstRun(.doNotCheck) }],
@@ -370,14 +382,16 @@ final class Updates: NSObject, NSWindowDelegate {
 
   private func showResult(_ result: UpdateResult) {
     if case let .available(_, page) = result {
-      present(title: UpdateTexts.manualResult(result), text: nil, buttons: [UpdateTexts.showRelease, UpdateTexts.ok],
+      present(.result, title: UpdateTexts.manualResult(result), text: nil, buttons: [UpdateTexts.showRelease, UpdateTexts.ok],
               answers: [{ NSWorkspace.shared.open(page) }, {}], onClose: nil)
     } else {
-      present(title: UpdateTexts.manualResult(result), text: nil, buttons: [UpdateTexts.ok], answers: [{}], onClose: nil)
+      present(.result, title: UpdateTexts.manualResult(result), text: nil, buttons: [UpdateTexts.ok], answers: [{}],
+              onClose: nil)
     }
   }
 
-  private func present(title: String, text: String?, buttons: [String], answers: [() -> Void], onClose: (() -> Void)?) {
+  private func present(_ content: UpdateWindowContent, title: String, text: String?, buttons: [String],
+                       answers: [() -> Void], onClose: (() -> Void)?) {
     let (view, _) = Views.dialog(title: title, text: text, buttons: buttons, target: self, action: #selector(answered(_:)))
     window?.delegate = nil
     window?.close()
@@ -389,6 +403,7 @@ final class Updates: NSObject, NSWindowDelegate {
     window.center()
     window.delegate = self
     self.window = window
+    self.shown = content
     self.answers = answers
     self.onClose = onClose
     NSApp.activate(ignoringOtherApps: true)
@@ -399,6 +414,7 @@ final class Updates: NSObject, NSWindowDelegate {
     let answer = answers.indices.contains(sender.tag) ? answers[sender.tag] : nil
     answers = []
     onClose = nil
+    shown = nil
     window?.close()
     answer?()
   }
@@ -408,6 +424,7 @@ final class Updates: NSObject, NSWindowDelegate {
     onClose = nil
     answers = []
     window = nil
+    shown = nil
     closed?()
   }
 }
